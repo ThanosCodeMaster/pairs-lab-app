@@ -1,0 +1,38 @@
+# Collects public FINRA short interest and SEC filings for the Pairs Lab page and saves them as small dated files.
+# It only reads public data: no trading, no accounts. This file is copied from the private repo by app/build.py.
+# SEC_CONTACT (a repository secret) is the contact address the SEC asks automated tools to send. Without it,
+# only the FINRA part runs and the page shows the SEC checks as "not checked".
+name: Positioning data
+
+on:
+  schedule:
+    - cron: "17 11 * * 1-5"   # before the US market opens
+    - cron: "47 22 * * 1-5"   # evening, after most filings and FINRA's publication
+  workflow_dispatch:
+
+concurrency:
+  group: positioning
+  cancel-in-progress: false
+
+permissions:
+  contents: write             # to save the data files in this repository
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Collect
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+        run: python collector/public_data.py --out data --symbols KO,PEP,XOM,CVX,V,MA,HD,LOW,JPM,BAC,MCD,YUM
+      - name: Save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || { git commit -m "Positioning data"; git push; }

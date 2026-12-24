@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0Gb/fVX1hSsWvV75ZC36esOJpxyWrMyvesasl3PZzi0=' 'sha256-vqdUtIQ8+nb62Eh1p3uLajzD/OYc4JPhdAXW5F0Ubp4='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.twelvedata.com https://finnhub.io wss://ws.finnhub.io https://api.marketdata.app https://ntfy.sh; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0oXHCgkTfB+XoWv6OAelSxXGok3MrzsWy28MOFNUjbQ=' 'sha256-TrSdQifHeVgys/MSnhW2X79WtenlFhWODFhBkVAgbFs='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.twelvedata.com https://finnhub.io wss://ws.finnhub.io https://api.marketdata.app https://ntfy.sh https://raw.githubusercontent.com/ThanosCodeMaster/pairs-lab-app/; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pairs Lab</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Practice pairs trading with options using paper money. Educational, not financial advice.">
@@ -222,6 +222,31 @@ details[open] > summary { margin-bottom: 6px; }
 #model-card { scroll-margin-top: 76px; }
 .chart .ext { fill: var(--ink); opacity: .035; }
 .chart .ext-t { fill: var(--faint); font-size: 10px; }
+
+/* ---------- shares mode and paper trades ---------- */
+.seg.mode { justify-self: stretch; width: auto; }
+.seg.mode button { flex: 1; padding: 10px 16px; }
+.item.flat { cursor: default; }
+.list.tight .item { padding: 8px 0; }
+.stack { display: grid; gap: 18px; }
+.card.test, .stack, .stack > div { grid-template-columns: minmax(0, 1fr); min-width: 0; } /* wide tables scroll inside the card */
+.scroll { overflow-x: auto; }
+.tbl { border-collapse: collapse; width: 100%; font-size: .86rem; font-variant-numeric: tabular-nums; }
+.tbl th { text-align: right; font-weight: 700; color: var(--muted); font-size: .76rem; padding: 6px 8px; white-space: nowrap; }
+.tbl td { text-align: right; font-weight: 700; padding: 8px; border-top: 1px solid var(--line); white-space: nowrap; }
+.tbl th:first-child, .tbl td:first-child { text-align: left; padding-left: 0; }
+.pos { display: grid; gap: 8px; } .pos + .pos { border-top: 1px solid var(--line); padding-top: 14px; }
+.pos .item { padding: 0; }
+select.input { appearance: auto; }
+.stat { align-content: start; }
+.nb { white-space: nowrap; }
+
+/* safety checks */
+.chk { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; font-size: .92rem; }
+.mark { justify-self: start; padding: 2px 9px; border-radius: 999px; font-size: .76rem; font-weight: 700; background: var(--chip); color: var(--muted); white-space: nowrap; }
+.mark.ok { background: var(--up-soft); color: var(--up); }
+.mark.warn { background: var(--drift-soft); color: var(--drift); }
+.mark.block { background: var(--down-soft); color: var(--down); }
 </style>
 </head><body>
 <div id="app"><p style="padding:24px;font:16px system-ui">Loading Pairs Lab…</p></div>
@@ -318,6 +343,15 @@ const Engine = (() => {
                    max_volume_participation: 0.05, max_oi_participation: 0.02 },
       risk: { starting_equity: 25000, max_loss_per_trade_pct: 0.02, max_total_premium_pct: 0.06, max_open_trades: 3,
               max_contracts_per_leg: 10, kill_switch_drawdown_pct: 0.15 },
+      // long/short shares mode; options mode never reads these. Sources and reasons: statarb/config.py
+      stock: { entry_z: 2.0, entry_z_grid: [1.5, 2.0, 2.5], max_entry_z: 3.0, exit_z: 0.5, stop_z: 4.0, max_hold_days: 20, max_adf_t: -3.4,
+               min_half_life: 2.0, max_half_life: 10.0, max_hedge_error: 0.05, max_gross_pct: 1.0, gap_move: 0.10, max_gap_loss_pct: 0.05,
+               on_gap_limit: "shrink", refit_warning_z: 1.0, margin_pct: 0.50 },
+      stock_costs: { // IBKR Canada Fixed: https://www.interactivebrokers.ca/en/pricing/commissions-stocks.php
+                     commission_per_share: 0.005, commission_min: 1.00, commission_max_pct: 0.01, sec_fee_rate: 0.0000206, taf_per_share: 0.000195, taf_max: 9.79,
+                     half_spread_pct: 0.0002, slippage_pct: 0.0003, borrow_fee_annual: 0.005, borrow_collateral_mult: 1.02, margin_rate_annual: 0.0513, day_count: 360 },
+      checks: { block_13d: true, block_13d_days: 20, block_short_interest: false, max_short_pct: 0.10, max_short_change: 0.25, block_insider: false, insider_days: 30,
+                max_short_interest_age_days: 25, max_share_count_age_days: 200, max_filing_age_days: 4, max_borrow_age_days: 7 },
       walk_forward: { train_days: 252, test_days: 63, min_train_trades: 3, bootstrap_samples: 2000, seed: 7 },
       data: { risk_free_rate: 0.04, max_staleness_days: 4, max_abs_daily_move: 0.25, universe_selected_as_of: null },
       live_trading_enabled: false,
@@ -1269,22 +1303,16 @@ const Engine = (() => {
   }
   function median(sorted) { const n = sorted.length; return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2; }
 
-  function monteCarloPlan(md, pair, cfg, t = null, nPaths = 4000, prec = null, equity = null, factors = null) {
-    const [a, b] = pair;
-    t = t == null ? md.dates.length - 1 : t;
-    const d0 = md.dates[t], la = logs(md.closes[a]), lb = logs(md.closes[b]);
-    const sig = computeSignal(la, lb, t, cfg.signal, d0);
-    if (Number.isNaN(sig.z)) throw new Error(sig.reasons[0] || "No signal");
-    if (!prec) prec = precedent(md, pair, cfg);
-    const side = sig.z > 0 ? 1 : -1;
-
+  // Simulated prices shared by the options model and the shares model. scfg: the signal settings whose exit rules apply.
+  function simulatePaths(md, pair, sig, scfg, t, nPaths, prec, factors) {
+    const [a, b] = pair, d0 = md.dates[t], la = logs(md.closes[a]), lb = logs(md.closes[b]), side = sig.z > 0 ? 1 : -1;
     // statistical calibration (only data up to day t)
     const rb = diff(Array.from(lb.slice(t - 60, t + 1))).filter(v => !Number.isNaN(v));
     const sigmaB = std(rb), hl = sig.half_life;
     const phi = Number.isFinite(hl) && hl > 0 ? Math.pow(2, -1 / hl) : 1.0;
     const sd = sig.resid_std, m = sig.spread - sig.z * sd;
     const sigEps = phi < 1 ? sd * Math.sqrt(1 - phi * phi) : sd * 0.3;
-    const L = cfg.signal.lookback, sAll = Array.from(la, (v, i) => v - sig.alpha - sig.beta * lb[i]);
+    const L = scfg.lookback, sAll = Array.from(la, (v, i) => v - sig.alpha - sig.beta * lb[i]);
     const dsStd = std(diff(sAll.slice(t - L, t + 1)).filter(v => !Number.isNaN(v)));
     const eb = [], es = [];
     for (let k = Math.max(1, t - 500) + 1; k <= t; k++) {
@@ -1299,10 +1327,10 @@ const Engine = (() => {
       .sort((x, y) => (x.day - y.day) || (x.sym < y.sym ? -1 : x.sym > y.sym ? 1 : 0));
     const counts = regimes.map(r => Math.floor(r[1] * nPaths));
     counts[0] += nPaths - counts.reduce((s, c) => s + c, 0);
-    const H = cfg.signal.max_hold_days, W = H + 1;
+    const H = scfg.max_hold_days, W = H + 1;
     const rng = mulberry32(crc32(`${a}/${b}|${d0}`));
     const SA = new Float64Array(nPaths * W), SB = new Float64Array(nPaths * W), tau = new Int32Array(nPaths), reg = new Int32Array(nPaths), why = new Int32Array(nPaths);
-    const s0 = sig.spread, x0 = lb[t], exitZ = cfg.signal.exit_z, stopZ = cfg.signal.stop_z;
+    const s0 = sig.spread, x0 = lb[t], exitZ = scfg.exit_z, stopZ = scfg.stop_z;
     let p = 0;
     regimes.forEach(([, , prm], ri) => {
       const vol = prm.vol ?? 1.0, eps = prm.eps ?? 1.0, jump = prm.jump ?? 0.0, boot = !!prm.boot && nb > MC.block, brk = !!prm.brk;
@@ -1331,6 +1359,20 @@ const Engine = (() => {
         tau[p] = ex || H; reg[p] = ri; why[p] = wx; p++;
       }
     });
+    return { SA, SB, tau, reg, why, regimes, counts, H, W, phi, sigmaB, nb };
+  }
+
+  function monteCarloPlan(md, pair, cfg, t = null, nPaths = 4000, prec = null, equity = null, factors = null) {
+    const [a, b] = pair;
+    t = t == null ? md.dates.length - 1 : t;
+    const d0 = md.dates[t], la = logs(md.closes[a]), lb = logs(md.closes[b]);
+    const sig = computeSignal(la, lb, t, cfg.signal, d0);
+    if (Number.isNaN(sig.z)) throw new Error(sig.reasons[0] || "No signal");
+    if (!prec) prec = precedent(md, pair, cfg);
+    const side = sig.z > 0 ? 1 : -1;
+
+    const { SA, SB, tau, reg, why, regimes, counts, H, W, phi, sigmaB, nb } = simulatePaths(md, pair, sig, cfg.signal, t, nPaths, prec, factors);
+    const hl = sig.half_life, sd = sig.resid_std;
     const ivm = Float64Array.from(reg, r => regimes[r][2].iv ?? 1.0);
 
     // candidate legs: 5 strikes x calls/puts x 3 expiries on each stock
@@ -1422,6 +1464,355 @@ const Engine = (() => {
                  theta_per_day: sum(legs.map(l => l.greeks.theta * MULT * l.contracts)), vega_per_point: sum(legs.map(l => l.greeks.vega * MULT * l.contracts)) };
   }
 
+  // ---------------------------------------------------------------- long/short shares mode (mirrors statarb/stocks.py)
+  // z > 0: short $N of A, buy $(beta x N) of B; z < 0 the other way round. The model is frozen at entry and drives
+  // the exits; fills use the next price after a signal; dividends that weren't supplied are "not checked", never zero.
+  const EPS = 1e-9;
+  const usd0 = v => "$" + Math.round(v).toLocaleString("en-US");
+  const isCanadian = sym => /[.:](TO|V|NE|CN|TSX|TSXV|NEO|CSE)$/i.test(sym);
+  function stockSignalConfig(cfg) {
+    const k = cfg.stock, o = { ...cfg.signal };
+    for (const f of ["entry_z", "entry_z_grid", "exit_z", "stop_z", "max_hold_days", "max_adf_t", "min_half_life", "max_half_life"]) o[f] = k[f];
+    return o;
+  }
+  const commission = (sh, px, c) => sh <= 0 ? 0 : Math.min(Math.max(c.commission_min, c.commission_per_share * sh), c.commission_max_pct * sh * px);
+  const saleFees = (sh, px, c) => c.sec_fee_rate * sh * px + Math.min(c.taf_per_share * sh, c.taf_max);
+  const friction = (sh, px, c) => sh * px * (c.half_spread_pct + c.slippage_pct);
+  const borrowPerDay = (sh, px, c) => Math.ceil(px * c.borrow_collateral_mult - EPS) * sh * c.borrow_fee_annual / c.day_count;
+  const calendarDays = n => Math.ceil(n * 7 / 5 - EPS);
+  function roundTrip(side, sa, sb, pa, pb, maxHold, c) {
+    const out = { commission: 2 * (commission(sa, pa, c) + commission(sb, pb, c)), spread: 2 * (friction(sa, pa, c) + friction(sb, pb, c)),
+                  regulatory: saleFees(sa, pa, c) + saleFees(sb, pb, c),
+                  borrow: (side > 0 ? borrowPerDay(sa, pa, c) : borrowPerDay(sb, pb, c)) * calendarDays(maxHold) };
+    out.total = out.commission + out.spread + out.regulatory + out.borrow;
+    return out;
+  }
+  // Dividends implied by split-adjusted and fully adjusted closes: across an ex-date adjusted/raw steps up by D / previous close.
+  function dividendsFromAdjusted(raw, adjusted) {
+    const days = Object.keys(raw).filter(d => adjusted[d] != null).sort(), out = {};
+    for (let i = 1; i < days.length; i++) {
+      const p = days[i - 1], d = days[i], step = (adjusted[d] / raw[d]) / (adjusted[p] / raw[p]) - 1;
+      if (step > 1e-4) out[d] = Math.round(raw[p] * step * 1000) / 1000;
+    }
+    return out;
+  }
+  // Estimate: last year's ex-dates repeat 52 weeks later at the latest amount. null = dividends not checked.
+  function projectedDividends(md, sym, d0, tradingDays) {
+    const book = (md.dividends || {})[sym];
+    if (!book) return null;
+    const past = Object.keys(book).filter(d => d <= d0).sort();
+    if (!past.length) return [];
+    const latest = book[past[past.length - 1]], out = [];
+    for (const d of past) {
+      const gap = daysBetween(d0, addDays(d, 364)), k = Math.ceil(gap * 5 / 7 - EPS);
+      if (gap > 0 && k <= tradingDays) out.push([k, latest]);
+    }
+    return out;
+  }
+  const freeze = sig => ({ alpha: sig.alpha, beta: sig.beta, mean: sig.spread - sig.z * sig.resid_std, sd: sig.resid_std });
+  const frozenZ = (m, pa, pb) => (Math.log(pa) - m.alpha - m.beta * Math.log(pb) - m.mean) / m.sd;
+  const stockReject = (date, stage, code, reasons) => ({ type: "rejection", date, stage, code, reasons });
+
+  // ---------------------------------------------------------------- positioning checks (mirrors statarb/checks.py)
+  // 13D filings, short interest, insider buying, borrow quotes. Missing or old data is "unchecked", never a pass.
+  // Live, a record counts from the day it became public; in backtests (strict) from the next day.
+  const isPublic = (d, asof, strict) => strict ? d < asof : d <= asof;
+  const finding = (check, symbol, level, text) => ({ check, symbol, level, text });
+  const sgn = (v, n) => (v < 0 || Object.is(v, -0) ? "" : "+") + v.toFixed(n);
+  const last = (xs, k) => xs.reduce((m, x) => k(x) >= k(m) ? x : m);
+  function shortInterestView(rec, asof, cfg, strict = false) {
+    const known = ((rec || {}).short_interest || []).filter(r => isPublic(r.published, asof, strict));
+    if (!known.length) return null;
+    const r = last(known, x => x.settled), counts = ((rec || {}).shares || []).filter(s => isPublic(s.filed, asof, strict) && daysBetween(s.asof, asof) <= cfg.checks.max_share_count_age_days);
+    const n = counts.length ? last(counts, s => s.asof + s.filed).shares : null;
+    return { settled: r.settled, published: r.published, short: r.short, dtc: r.dtc, pct: n ? r.short / n : null, change: r.prev && !r.split ? r.short / r.prev - 1 : null,
+             old: daysBetween(r.published, asof) > cfg.checks.max_short_interest_age_days };
+  }
+  function checkShortInterest(sym, rec, asof, cfg, strict) {
+    const k = cfg.checks, v = shortInterestView(rec, asof, cfg, strict), f = (l, t) => finding("short_interest", sym, l, t), why = [];
+    if (!v || v.old) return f("unchecked", `${sym} short interest: not checked` + (v ? " (last report is too old)" : ""));
+    if (v.pct != null && v.pct > k.max_short_pct) why.push(`${(v.pct * 100).toFixed(1)}% of shares are sold short (limit ${(k.max_short_pct * 100).toFixed(0)}%)`);
+    if (v.change != null && v.change > k.max_short_change) why.push(`short interest rose ${(v.change * 100).toFixed(0)}% since the last report (limit ${(k.max_short_change * 100).toFixed(0)}%)`);
+    if (why.length) return f(k.block_short_interest ? "block" : "warn", `Squeeze risk in ${sym}: ${why.join(" and ")}`);
+    const missing = [["% of shares", v.pct], ["change", v.change]].filter(x => x[1] == null).map(x => x[0]);
+    if (missing.length) return f("unchecked", `${sym} short interest: ${missing.join(" and ")} not checked`);
+    return f("ok", `${sym} short interest: ${(v.pct * 100).toFixed(1)}% of shares, ${sgn(v.change * 100, 0)}% since the last report`);
+  }
+  const staleCheck = (rec, key, asof, cfg, strict) => !(rec && rec[key]) || (!strict && daysBetween(rec[key + "_checked"] || "1970-01-01", asof) > cfg.checks.max_filing_age_days);
+  function check13d(sym, rec, asof, dates, cfg, strict) {
+    const k = cfg.checks, f = (l, t) => finding("filing_13d", sym, l, t), out = [], big = () => out.some(x => x.level === "warn" || x.level === "block");
+    if (staleCheck(rec, "filings", asof, cfg, strict)) return [f("unchecked", `${sym} activist filings: not checked`)];
+    const known = rec.filings.filter(x => isPublic(x.filed, asof, strict)).map((x, i) => [x, i]).sort((p, q) => p[0].filed < q[0].filed ? -1 : p[0].filed > q[0].filed ? 1 : p[1] - q[1]).map(x => x[0]);
+    for (const x of known.reverse()) {
+      const n = dates.filter(d => x.filed < d && d <= asof).length;
+      if (n > k.block_13d_days) break;
+      if (x.kind === "13D" && !big()) out.push(f(k.block_13d ? "block" : "warn", `New 13D on ${sym} filed ${x.filed}: an investor may push for change. ` + (k.block_13d ? `No new trades for ${k.block_13d_days} trading days (day ${n})` : `Trading day ${n} of ${k.block_13d_days}`)));
+      else if (x.kind !== "13D" && out.length < 3) out.push(f("info", `${sym} ${x.kind} filed ${x.filed}`));
+    }
+    if (!big()) out.unshift(f("ok", `${sym}: no new 13D in ${k.block_13d_days} trading days`));
+    return out;
+  }
+  function isRoutine(trade, history, asof, strict) { // same calendar month in each of the three previous years
+    const y = +trade.traded.slice(0, 4), m = trade.traded.slice(5, 7);
+    const months = new Set(history.filter(h => h.owner === trade.owner && isPublic(h.filed, asof, strict)).map(h => h.traded.slice(0, 7)));
+    return [1, 2, 3].every(i => months.has(`${y - i}-${m}`));
+  }
+  function checkInsider(sym, rec, asof, cfg, strict) {
+    const k = cfg.checks, f = (l, t) => finding("insider", sym, l, t);
+    if (staleCheck(rec, "insider", asof, cfg, strict)) return f("unchecked", `${sym} insider buying: not checked`);
+    const buys = rec.insider.filter(r => r.code === "P" && isPublic(r.filed, asof, strict) && daysBetween(r.filed, asof) <= k.insider_days), odd = buys.filter(r => !isRoutine(r, rec.insider, asof, strict));
+    if (!odd.length) return f("ok", `${sym}: no unusual insider buying in ${k.insider_days} days` + (buys.length ? ` (${buys.length} routine)` : ""));
+    const who = new Set(odd.map(r => r.owner)).size, usd = sum(odd.map(r => r.shares * (r.price || 0)));
+    return f(k.block_insider ? "block" : "warn", `${who} insider${who === 1 ? "" : "s"} bought ${sym} in the last ${k.insider_days} days` + (usd >= 500 ? ` ($${Math.round(usd / 1000).toLocaleString("en-US")}K)` : ""));
+  }
+  function runChecks(pair, side, asof, dates, book, cfg, strict = false) {
+    book = book || {};
+    const short = side > 0 ? pair[0] : pair[1], out = pair.flatMap(s => check13d(s, book[s], asof, dates, cfg, strict));
+    return [...out, checkShortInterest(short, book[short], asof, cfg, strict), checkInsider(short, book[short], asof, cfg, strict)];
+  }
+  const new13dSince = (pair, opened, asof, book) => pair.flatMap(s => (((book || {})[s] || {}).filings || []).filter(f => (f.kind === "13D" || f.kind === "13D/A") && opened <= f.filed && f.filed <= asof)
+    .map(f => `New ${f.kind} on ${s} filed ${f.filed} while this trade is open: review it`));
+  const withBorrowFee = (cfg, fee) => fee == null ? cfg : { ...cfg, stock_costs: { ...cfg.stock_costs, borrow_fee_annual: fee } };
+  const borrowConfig = (cfg, sym, quotes) => withBorrowFee(cfg, ((quotes || {})[sym] || {}).fee);
+  function checkBorrow(sym, shares, quotes, asof, cfg) {
+    const q = (quotes || {})[sym], f = (l, t) => finding("borrow", sym, l, t), n = v => Math.round(v).toLocaleString("en-US");
+    if (!q || q.fee == null) return f("unchecked", `${sym} borrow fee and availability: not checked (assuming ${(cfg.stock_costs.borrow_fee_annual * 100).toFixed(2)}% a year)`);
+    const said = `${sym} borrow fee ${(q.fee * 100).toFixed(2)}% a year` + (q.available != null ? `, ${n(q.available)} shares available` : "") + `, entered ${q.at.slice(0, 10)}`;
+    if (q.available != null && q.available < shares) return f("warn", `Only ${n(q.available)} ${sym} shares to borrow; this trade needs ${n(shares)}`);
+    if (daysBetween(q.at.slice(0, 10), asof) > cfg.checks.max_borrow_age_days) return f("warn", said + ": too old, check it again");
+    return q.available == null ? f("unchecked", said + "; availability not checked") : f(shares ? "ok" : "info", said);
+  }
+
+  // N = risk budget / [(stop - |z|) x sigma + round-trip cost as a fraction of N]; the $1 commission minimum makes the
+  // cost fraction depend on N, so a few passes settle it.
+  function targetNotional(z, sd, beta, budget, pa, pb, side, cfg) {
+    const move = (cfg.stock.stop_z - Math.abs(z)) * sd;
+    let n = budget / move;
+    for (let i = 0; i < 12; i++) n = budget / (move + roundTrip(side, n / pa, beta * n / pb, pa, pb, cfg.stock.max_hold_days, cfg.stock_costs).total / n);
+    return n;
+  }
+  const stockDirection = (side, a, b) => side > 0 ? `Short ${a}, buy ${b}` : `Buy ${a}, short ${b}`;
+
+  // example = true sizes a trade that isn't allowed and lists why in `blocked`, so its numbers can be inspected.
+  // md: also run the positioning checks on its data (strict: only what was public before day d, for backtests).
+  function proposeStock(pair, sig, pa, pb, d, state, openGross, cfg, entryZ = null, example = false, md = null, strict = false) {
+    const k = cfg.stock, [a, b] = pair, blocked = [], pc = v => (v * 100).toFixed(0) + "%";
+    entryZ = entryZ == null ? k.entry_z : entryZ;
+    const no = (stage, code, reasons) => { if (!example) return stockReject(d, stage, code, reasons); blocked.push(...reasons); return null; };
+    if (Number.isNaN(sig.z)) return stockReject(d, "signal", "data", sig.reasons);
+    const az = Math.abs(sig.z);
+    let r;
+    if (!sig.eligible && (r = no("signal", "unreliable", sig.reasons.map(x => x.replace("long-call/long-put pair", "hedged pair"))))) return r;
+    if (az < entryZ && (r = no("signal", "inside", [`Drift ${az.toFixed(2)}σ is inside the ±${entryZ}σ entry level`]))) return r;
+    if (az > k.max_entry_z && (r = no("signal", "too_far", [`Drift ${az.toFixed(2)}σ is past ${k.max_entry_z}σ: too close to the ${k.stop_z}σ stop`]))) return r;
+    if (sig.beta <= 0 || az >= k.stop_z || az <= k.exit_z) return stockReject(d, "signal", "unsizable", blocked.length ? blocked : ["Can't size a trade at this drift"]);
+    const side = sig.z > 0 ? 1 : -1, dd = drawdownOf(state);
+    if (dd >= cfg.risk.kill_switch_drawdown_pct && (r = no("risk", "kill_switch", [`Kill switch: the account is down ${(dd * 100).toFixed(1)}% from its peak`]))) return r;
+    if (state.open_trades >= cfg.risk.max_open_trades && (r = no("risk", "open_trades", [`Already ${state.open_trades} open trades (limit ${cfg.risk.max_open_trades})`]))) return r;
+
+    const short = side > 0 ? a : b, asof = !strict && md && md.today > d ? md.today : d, checks = md ? runChecks(pair, side, asof, md.dates, md.positioning, cfg, strict) : [];
+    for (const f of checks) if (f.level === "block" && (r = no("checks", f.check, [f.text]))) return r;
+    if (md) cfg = borrowConfig(cfg, short, md.borrow);
+
+    const budget = cfg.risk.max_loss_per_trade_pct * state.equity, cap = k.max_gross_pct * state.equity - openGross;
+    const gapCap = k.max_gap_loss_pct * state.equity, move = (k.stop_z - az) * sig.resid_std;
+    let n = targetNotional(sig.z, sig.resid_std, sig.beta, budget, pa, pb, side, cfg), limited = "risk";
+    if (n * (1 + sig.beta) > cap + EPS) { n = cap / (1 + sig.beta); limited = "gross"; }
+    if (k.on_gap_limit === "shrink" && n * Math.max(1, sig.beta) * k.gap_move > gapCap + EPS) { n = gapCap / k.gap_move / Math.max(1, sig.beta); limited = "gap"; }
+    let sa = Math.floor(Math.max(n, 0) / pa + EPS), sb = 0, da = 0, db = 0, cost, planned = 0, gap = 0;
+    while (sa > 0) { // rounding must not break the limits it was sized for
+      sb = roundHalfEven(sig.beta * sa * pa / pb);
+      da = sa * pa; db = sb * pb;
+      cost = roundTrip(side, sa, sb, pa, pb, k.max_hold_days, cfg.stock_costs);
+      planned = da * move + cost.total; gap = Math.max(da, db) * k.gap_move;
+      if (da + db <= cap + 1e-6 && planned <= budget + 1e-6 && (k.on_gap_limit !== "shrink" || gap <= gapCap + 1e-6)) break;
+      sa--;
+    }
+    if (sa <= 0 || sb <= 0) return stockReject(d, "sizing", "too_small", [...blocked, openGross > 0 && cap < pa + pb
+      ? `No room left: ${pc(openGross / state.equity)} of the account is already in open trades` : "Too small: the limits don't allow one share of each stock"]);
+    const err = Math.abs(db - sig.beta * da) / (sig.beta * da);
+    if (err > k.max_hedge_error + EPS && (r = no("sizing", "hedge_error", [`Whole shares miss the hedge by ${(err * 100).toFixed(1)}% (limit ${pc(k.max_hedge_error)})`]))) return r;
+    if (gap > gapCap + 1e-6 && (r = no("risk", "gap", [`A ${pc(k.gap_move)} gap in one leg would lose ${usd0(gap)}, over the ${usd0(gapCap)} limit (${pc(k.max_gap_loss_pct)} of the account)`]))) return r;
+    const [longD, shortD] = side > 0 ? [db, da] : [da, db];
+    if (md && !strict) checks.push(checkBorrow(short, side > 0 ? sa : sb, md.borrow, asof, cfg));
+    return { type: "stock", id: crc32(`${a}/${b}|${d}|${side}|${sa}|${sb}`).toString(16).padStart(8, "0"), pair, signal: sig, quote_date: d, side,
+             shares: [sa, sb], prices: [pa, pb], dollars: [da, db], model: freeze(sig), gross: da + db, net: longD - shortD, hedge_error: err,
+             planned_loss: planned, borrow_fee: cfg.stock_costs.borrow_fee_annual, gap_loss: gap, margin_estimate: k.margin_pct * (da + db), cost, target_n: n, limited_by: limited,
+             direction: stockDirection(side, a, b), blocked, checks,
+             flags: limited === "risk" ? [] : [`Size was cut to fit the ${limited === "gross" ? "gross exposure cap" : "gap-loss limit"}`] };
+  }
+
+  // What holding from close t0 to close t1 costs and pays (borrow and interest by calendar day; dividends on the ex-date).
+  function carryBetween(md, pair, side, shares, debit, t0, t1, c) {
+    const si = side > 0 ? 0 : 1, books = pair.map(s => (md.dividends || {})[s]);
+    const out = { borrow: 0, interest: 0, dividends: 0, unchecked: books.some(x => !x) };
+    for (let t = t0 + 1; t <= t1; t++) {
+      const days = daysBetween(md.dates[t - 1], md.dates[t]);
+      let px = NaN;
+      for (let i = t - 1; Number.isNaN(px) && i >= 0; i--) px = md.closes[pair[si]][i];
+      out.borrow += borrowPerDay(shares[si], px, c) * days;
+      out.interest += debit * c.margin_rate_annual / c.day_count * days;
+      books.forEach((book, j) => { if (book && book[md.dates[t]] != null) out.dividends += (j === si ? -1 : 1) * shares[j] * book[md.dates[t]]; });
+    }
+    return out;
+  }
+  function fillCosts(side, shares, prices, opening, c) {
+    const out = { commission: 0, spread: 0, regulatory: 0 };
+    for (const j of [0, 1]) {
+      const shortLeg = (j === 0) === (side > 0);
+      out.commission += commission(shares[j], prices[j], c); out.spread += friction(shares[j], prices[j], c);
+      if (shortLeg === opening) out.regulatory += saleFees(shares[j], prices[j], c); // opening a short and closing a long are both sales
+    }
+    return out;
+  }
+  const vals = o => sum(Object.values(o));
+  const pricePnl = (side, sh, e, n) => -side * sh[0] * (n[0] - e[0]) + side * sh[1] * (n[1] - e[1]);
+  function exitRule(side, z, heldAfterFill, k) {
+    if (side * z <= k.exit_z) return "gap closed";
+    if (Math.abs(z) >= k.stop_z) return "stop";
+    return heldAfterFill >= k.max_hold_days ? "time limit" : null;
+  }
+
+  class StockSimulator {
+    constructor(md, pair, cfg, cache) {
+      Object.assign(this, { md, pair, cfg, scfg: stockSignalConfig(cfg) });
+      this.la = logs(md.closes[pair[0]]); this.lb = logs(md.closes[pair[1]]);
+      this.realized = 0; this.start = this.peak = cfg.risk.starting_equity;
+      this.position = null; this.pendingEntry = null; this.pendingExit = null;
+      this.equity = []; this.trades = []; this.rejections = []; this.traded = 0; this.sigs = cache || new Map();
+    }
+    signal(t) {
+      if (!this.sigs.has(t)) this.sigs.set(t, computeSignal(this.la, this.lb, t, this.scfg, this.md.dates[t]));
+      return this.sigs.get(t);
+    }
+    px(t) { const p = this.pair.map(s => this.md.closes[s][t]); return p.some(Number.isNaN) ? null : p; }
+    openPnl() {
+      const o = this.position;
+      return o ? pricePnl(o.p.side, o.p.shares, o.entry, o.now) + o.carry.dividends - o.carry.borrow - o.carry.interest - vals(o.costs) : 0;
+    }
+    currentEquity() { return this.start + this.realized + this.openPnl(); }
+    run(t0, t1, entryZ) { for (let t = t0; t < t1; t++) this.step(t, entryZ); }
+    step(t, entryZ) {
+      const px = this.px(t);
+      let o = this.position;
+      if (o) {
+        const c = carryBetween(this.md, this.pair, o.p.side, o.p.shares, o.debit, t - 1, t, this.cfg.stock_costs);
+        o.carry.borrow += c.borrow; o.carry.interest += c.interest; o.carry.dividends += c.dividends; o.carry.unchecked ||= c.unchecked;
+        if (px) { o.now = px; if (this.pendingExit) this.closeAt(t, this.pendingExit); }
+      } else if (this.pendingEntry && px) this.openAt(t, px);
+      this.pendingEntry = null;
+      const eq = this.currentEquity();
+      this.peak = Math.max(this.peak, eq);
+      this.equity.push([t, eq]);
+      if (!px) return;
+      const sig = this.signal(t);
+      o = this.position;
+      if (o) {
+        const z = frozenZ(o.p.model, ...px);
+        if (!Number.isNaN(sig.z)) o.refitGap = Math.max(o.refitGap, Math.abs(sig.z - z));
+        this.pendingExit = this.pendingExit || exitRule(o.p.side, z, t - o.entryIndex + 1, this.cfg.stock);
+      } else if (!Number.isNaN(sig.z) && Math.abs(sig.z) >= entryZ) {
+        const r = proposeStock(this.pair, sig, ...px, this.md.dates[t], { equity: eq, peak_equity: this.peak, open_trades: 0, premium_at_risk: 0 }, 0, this.cfg, entryZ, false, this.md.positioning ? this.md : null, true);
+        if (r.type === "rejection") this.rejections.push(r); else this.pendingEntry = r;
+      }
+    }
+    openAt(t, px) {
+      const p = this.pendingEntry, costs = fillCosts(p.side, p.shares, px, true, this.cfg.stock_costs);
+      const longCost = p.side > 0 ? p.shares[1] * px[1] : p.shares[0] * px[0];
+      const debit = Math.max(0, longCost + vals(costs) - this.currentEquity());
+      this.traded += p.shares[0] * px[0] + p.shares[1] * px[1];
+      this.position = { p, entryIndex: t, entry: px, costs, debit, carry: { borrow: 0, interest: 0, dividends: 0, unchecked: false }, now: px, refitGap: 0 };
+    }
+    closeAt(t, reason) {
+      const o = this.position, px = o.now, p = o.p, out = fillCosts(p.side, p.shares, px, false, this.cfg.stock_costs);
+      const costs = { commission: o.costs.commission + out.commission, spread: o.costs.spread + out.spread, regulatory: o.costs.regulatory + out.regulatory,
+                      borrow: o.carry.borrow, interest: o.carry.interest };
+      const move = pricePnl(p.side, p.shares, o.entry, px), total = vals(costs), gross = move + o.carry.dividends;
+      this.realized += gross - total;
+      this.traded += p.shares[0] * px[0] + p.shares[1] * px[1];
+      this.trades.push({ id: p.id, signal_date: p.quote_date, entry_date: this.md.dates[o.entryIndex], exit_date: this.md.dates[t], direction: p.direction, side: p.side,
+                         shares: p.shares, entry_prices: o.entry, exit_prices: px, entry_z: p.signal.z, exit_z: frozenZ(p.model, ...px), reason, price_pnl: move,
+                         dividends: o.carry.dividends, gross_pnl: gross, costs, total_costs: total, pnl: gross - total, planned_loss: p.planned_loss,
+                         days_held: t - o.entryIndex, max_refit_gap: o.refitGap, dividends_checked: !o.carry.unchecked });
+      this.position = null; this.pendingExit = null;
+    }
+  }
+
+  function walkForwardStock(md, pair, cfg) {
+    const wf = cfg.walk_forward, n = md.dates.length, L = cfg.signal.lookback;
+    if (n < L + wf.train_days + wf.test_days) throw new Error(`The test needs at least ${L + wf.train_days + wf.test_days} days of data; there are ${n}.`);
+    const cache = new Map(), oos = new StockSimulator(md, pair, cfg, cache), windows = [];
+    for (let s = L; s + wf.train_days < n; s += wf.test_days) {
+      const tr1 = s + wf.train_days, te1 = Math.min(tr1 + wf.test_days, n), scores = [];
+      let best = -Infinity, chosen = null;
+      for (const z of cfg.stock.entry_z_grid) {
+        const sim = new StockSimulator(md, pair, cfg, cache);
+        sim.run(s, tr1, z);
+        const eq = sim.equity.map(e => e[1]), ret = eq[eq.length - 1] / eq[0] - 1, dd = drawdownStats(eq).mdd;
+        scores.push({ z, ret, dd, trades: sim.trades.length });
+        if (sim.trades.length >= wf.min_train_trades && ret / Math.max(dd, 0.02) > best) { best = ret / Math.max(dd, 0.02); chosen = z; }
+      }
+      const startEq = oos.currentEquity(), k = oos.trades.length;
+      oos.run(tr1, te1, chosen == null ? cfg.stock.entry_z : chosen);
+      windows.push({ test: [md.dates[tr1], md.dates[te1 - 1]], scores, chosen_z: chosen == null ? cfg.stock.entry_z : chosen, chose_default: chosen == null,
+                     oos_return: oos.currentEquity() / startEq - 1, oos_trades: oos.trades.length - k });
+    }
+    const equity = oos.equity.map(e => e[1]), tr = oos.trades, pnls = tr.map(x => x.pnl), gross = tr.map(x => x.gross_pnl), cost_totals = {};
+    for (const k of ["commission", "spread", "regulatory", "borrow", "interest"]) cost_totals[k] = sum(tr.map(x => x.costs[k]));
+    const m = computeMetrics(equity, pnls, sum(tr.map(x => x.total_costs)), oos.traded, wf.bootstrap_samples, wf.seed);
+    const before = { net_pnl: sum(gross), win_rate: gross.length ? gross.filter(g => g > 0).length / gross.length : 0, mean_trade: gross.length ? mean(gross) : 0,
+                     ci90: bootstrapMeanCi(gross, wf.bootstrap_samples, wf.seed) };
+    const checked = pair.every(s => (md.dividends || {})[s] != null), warnings = [];
+    if (m.trades < 30) warnings.push(`${m.trades ? `Only ${m.trades}` : "No"} out-of-sample trade${m.trades === 1 ? "" : "s"}. Far too few to judge whether this works (30 is a bare minimum).`);
+    if (m.mean_trade_ci90 && m.mean_trade_ci90[0] <= 0 && 0 <= m.mean_trade_ci90[1]) warnings.push("The 90% range for the average trade includes zero: these results can't be told apart from luck.");
+    if (!checked) warnings.push("Dividends were not checked, so they are missing from these results.");
+    if (Object.values(md.meta).some(x => x.synthetic)) warnings.push("The prices are made up (practice data). This only shows that the tool works.");
+    return { pair, windows, equity_dates: oos.equity.map(e => md.dates[e[0]]), equity, trades: tr, open_pnl: oos.position ? oos.openPnl() : null, rejections: oos.rejections,
+             metrics: m, before, cost_totals, dividends_total: sum(tr.map(x => x.dividends)), dividends_checked: checked, warnings };
+  }
+
+  // Monte Carlo for shares (mirrors statarb/stock_model.py): the options model's paths, regimes and events, valued as a share position.
+  const stockPrecedent = (md, pair, cfg) => precedent(md, pair, { ...cfg, signal: stockSignalConfig(cfg) }, false);
+  function exitPrices(p, cfg) { // where A would have to trade, if B stays put
+    const m = p.model, k = cfg.stock, at = z => Math.exp(m.alpha + m.beta * Math.log(p.prices[1]) + m.mean + z * m.sd);
+    return { target_z: p.side * k.exit_z, target_a: at(p.side * k.exit_z), stop_z: p.side * k.stop_z, stop_a: at(p.side * k.stop_z), max_days: k.max_hold_days };
+  }
+  function stockPlan(md, pair, cfg, t = null, nPaths = 4000, state = null, openGross = 0, factors = null, prec = null, example = false) {
+    const [a, b] = pair, scfg = stockSignalConfig(cfg);
+    t = t == null ? md.dates.length - 1 : t;
+    const d0 = md.dates[t], sig = computeSignal(logs(md.closes[a]), logs(md.closes[b]), t, scfg, d0);
+    prec = prec || stockPrecedent(md, pair, cfg);
+    state = state || { equity: cfg.risk.starting_equity, peak_equity: cfg.risk.starting_equity, open_trades: 0, premium_at_risk: 0 };
+    const pa = md.closes[a][t], pb = md.closes[b][t], r = proposeStock(pair, sig, pa, pb, d0, state, openGross, cfg, null, example, { ...md, dates: md.dates.slice(0, t + 1) });
+    const base = { signal: sig, result: r, paths: nPaths, horizon: scfg.max_hold_days, regimes: [], history: prec };
+    if (r.type === "rejection") return base;
+    const P = simulatePaths(md, pair, sig, scfg, t, nPaths, prec, factors), H = P.H, W = H + 1, side = r.side, [sa, sb] = r.shares, c = withBorrowFee(cfg, r.borrow_fee).stock_costs;
+    const entry = fillCosts(side, r.shares, [pa, pb], true, c), debit = Math.max(0, (side > 0 ? sb * pb : sa * pa) + vals(entry) - state.equity);
+    const divs = pair.map(s => projectedDividends(md, s, d0, H)), checked = divs.every(x => x != null), si = side > 0 ? 0 : 1;
+    const pnl = new Float64Array(nPaths), days = new Array(nPaths), cnt = [0, 0, 0], totals = { commission: 0, spread: 0, regulatory: 0, borrow: 0, interest: 0 };
+    let evb = 0, dsum = 0;
+    for (let i = 0; i < nPaths; i++) {
+      const e = days[i] = Math.min(P.tau[i] + 1, H); // a rule triggers on day d; the closing fill is a day later
+      cnt[P.why[i] !== 0 && P.tau[i] < H ? P.why[i] : 0]++;
+      const xa = P.SA[i * W + e], xb = P.SB[i * W + e], out = fillCosts(side, r.shares, [xa, xb], false, c), cal = e * 7 / 5;
+      const cost = { commission: entry.commission + out.commission, spread: entry.spread + out.spread, regulatory: entry.regulatory + out.regulatory,
+                     borrow: borrowPerDay(r.shares[si], si === 0 ? (pa + xa) / 2 : (pb + xb) / 2, c) * cal, interest: debit * c.margin_rate_annual / c.day_count * cal };
+      let dv = 0;
+      if (checked) divs.forEach((list, j) => { for (const [k, amt] of list) if (k <= e) dv += (j === si ? -1 : 1) * r.shares[j] * amt; });
+      const g = -side * sa * (xa - pa) + side * sb * (xb - pb) + dv;
+      evb += g; dsum += dv; pnl[i] = g - vals(cost);
+      for (const k in totals) totals[k] += cost[k];
+    }
+    const srt = Float64Array.from(pnl).sort(), n5 = Math.max(1, Math.ceil(0.05 * nPaths)), byRegime = {};
+    P.regimes.forEach(([nm], ri) => { let s = 0, k = 0; for (let i = 0; i < nPaths; i++) if (P.reg[i] === ri) { s += pnl[i]; k++; } if (k) byRegime[nm] = s / k; });
+    let wins = 0, beyond = 0; for (const v of pnl) { if (v > 0) wins++; if (v < -r.planned_loss) beyond++; }
+    return { ...base, regimes: P.regimes.map(([name, weight], i) => ({ name, weight, paths: P.counts[i] })), ev: sum(pnl) / nPaths, ev_before: evb / nPaths, pop: wins / nPaths,
+             median: median(srt), p5: srt[n5 - 1], cvar5: sum(srt.slice(0, n5)) / n5, worst: srt[0], beyond_planned: beyond / nPaths,
+             costs: Object.fromEntries(Object.entries(totals).map(([k, v]) => [k, v / nPaths])), dividends: checked ? dsum / nPaths : null, by_regime: byRegime,
+             exit: { p25: percentile(days, 25), p50: percentile(days, 50), p75: percentile(days, 75), closed: cnt[1] / nPaths, stopped: cnt[2] / nPaths, time: cnt[0] / nPaths },
+             exit_prices: exitPrices(r, cfg) };
+  }
+
   // ---------------------------------------------------------------- paper ledger (plain JSON object)
   class PaperError extends Error {}
   function newLedger(cfg) {
@@ -1437,9 +1828,34 @@ const Engine = (() => {
              legs: p.legs.map(l => ({ symbol: l.symbol, right: l.right, expiry: l.quote.expiry, strike: l.quote.strike, contracts: l.contracts,
                                       entry_price: +l.entry_price.toFixed(4), key: qKey(l.quote) })) };
   }
-  function ledgerMarks(L, md, cfg) {
-    const i = md.dates.length - 1, d = md.dates[i];
+  function stockRecord(p) {
+    return { kind: "stock", id: p.id, pair: [...p.pair], quote_date: p.quote_date, signal_z: p.signal.z, side: p.side, direction: p.direction, shares: [...p.shares],
+             prices: [...p.prices], model: p.model, planned_loss: p.planned_loss, gap_loss: p.gap_loss, gross: p.gross, margin_estimate: p.margin_estimate, simulated: true, borrow_fee: p.borrow_fee };
+  }
+  function stockMark(rec, md, cfg) { // exits use the model frozen at entry; the refitted z is shown next to it
+    const [a, b] = rec.pair, stale = why => ({ record: rec, value: rec.last_value, unrealized: rec.last_unrealized, exits: [], blocked: why, z: NaN, frozen_z: NaN, held: 0, dte: NaN, carry: null, warnings: [] });
+    if (!md || !md.closes[a] || !md.closes[b]) return stale("Prices for this pair aren't loaded; showing the last known value.");
+    const i = md.dates.length - 1, t0 = md.dates.indexOf(rec.quote_date), pa = md.closes[a][i], pb = md.closes[b][i];
+    if (t0 < 0) return stale(`The loaded prices don't include the day this trade opened (${rec.quote_date}).`);
+    if (Number.isNaN(pa) || Number.isNaN(pb)) return stale("A price is missing today; showing the last known value.");
+    const { side, shares: sh } = rec, k = cfg.stock, c = carryBetween(md, rec.pair, side, sh, rec.debit, t0, i, withBorrowFee(cfg, rec.borrow_fee).stock_costs), net = c.dividends - c.borrow - c.interest;
+    const z = frozenZ(rec.model, pa, pb), sig = computeSignal(logs(md.closes[a]), logs(md.closes[b]), i, stockSignalConfig(cfg), md.dates[i]);
+    const why = exitRule(side, z, i - t0 + 1, k), warnings = new13dSince(rec.pair, rec.quote_date, md.today > md.dates[i] ? md.today : md.dates[i], md.positioning), s2 = v => (v > 0 ? "+" : "") + v.toFixed(2);
+    if (!Number.isNaN(sig.z) && Math.abs(sig.z - z) > k.refit_warning_z) warnings.push(`The refitted z (${s2(sig.z)}) and the entry model's z (${s2(z)}) differ by more than ${k.refit_warning_z}σ: the average itself has moved`);
+    if (c.unchecked) warnings.push("Dividends not checked");
+    rec.last_value = -side * sh[0] * pa + side * sh[1] * pb + net;
+    rec.last_unrealized = pricePnl(side, sh, rec.entry_prices, [pa, pb]) + net - vals(rec.entry_costs);
+    return { record: rec, value: rec.last_value, unrealized: rec.last_unrealized, exits: why ? [why] : [], blocked: null, z: sig.z, frozen_z: z, held: i - t0, dte: NaN, carry: c, warnings, prices: [pa, pb] };
+  }
+  const openGross = L => sum(L.positions.filter(r => r.kind === "stock").map(r => r.gross));
+
+  // md: market data, or a function (record) => market data for that trade's pair (null if it isn't loaded).
+  function ledgerMarks(L, mdOrFn, cfg) {
     return L.positions.map(rec => {
+      const md = typeof mdOrFn === "function" ? mdOrFn(rec) : mdOrFn;
+      if (rec.kind === "stock") return stockMark(rec, md, cfg);
+      if (!md) return { record: rec, value: null, unrealized: null, exits: [], blocked: "The data this trade was opened with isn't loaded.", z: NaN, held: 0, dte: NaN };
+      const i = md.dates.length - 1, d = md.dates[i];
       const blank = why => ({ record: rec, value: null, unrealized: null, exits: [], blocked: why, z: NaN, held: 0, dte: NaN });
       if (!md.closes[rec.pair[0]] || !md.closes[rec.pair[1]]) return blank("The data this trade was opened with isn't loaded.");
       if (d < rec.quote_date) return blank(`The market date is before this trade was opened (${rec.quote_date}).`);
@@ -1463,7 +1879,7 @@ const Engine = (() => {
     const marks = ledgerMarks(L, md, cfg);
     const equity = L.cash + sum(marks.map(m => m.value ?? 0));
     L.peak_equity = Math.max(L.peak_equity, equity);
-    return { equity, peak_equity: L.peak_equity, open_trades: marks.length, premium_at_risk: sum(marks.map(m => m.record.max_loss)) };
+    return { equity, peak_equity: L.peak_equity, open_trades: marks.length, premium_at_risk: sum(marks.map(m => m.record.max_loss || 0)) };
   }
   function paperScan(L, md, pair, cfg) {
     const i = md.dates.length - 1;
@@ -1477,12 +1893,59 @@ const Engine = (() => {
     }
     return { signal: sig, result };
   }
-  function paperConfirm(L, id, md, cfg) {
+  // Share trade: queue the proposal on screen, then confirm it like any other. Fills at the latest price in md.
+  function paperScanStock(L, md, pair, cfg, mdFor = null) {
+    const i = md.dates.length - 1, d = md.dates[i], sig = computeSignal(logs(md.closes[pair[0]]), logs(md.closes[pair[1]]), i, stockSignalConfig(cfg), d);
+    if (L.positions.some(p => p.pair.includes(pair[0]) && p.pair.includes(pair[1])))
+      return { signal: sig, result: stockReject(d, "risk", "already_open", ["You already have a paper trade open on this pair"]) };
+    const result = proposeStock(pair, sig, md.closes[pair[0]][i], md.closes[pair[1]][i], d, ledgerState(L, mdFor || md, cfg), openGross(L), cfg, null, false, md);
+    if (result.type === "stock") {
+      for (const k of Object.keys(L.pending)) if (L.pending[k].quote_date !== d) delete L.pending[k];
+      L.pending[result.id] = stockRecord(result);
+    }
+    return { signal: sig, result };
+  }
+  function confirmStock(L, rec, md, cfg, mdFor) {
+    const st = ledgerState(L, mdFor || md, cfg), k = cfg.stock, i = md.dates.length - 1;
+    if (st.open_trades >= cfg.risk.max_open_trades) throw new PaperError(`Your risk limits now block this trade: already ${st.open_trades} open trades (limit ${cfg.risk.max_open_trades})`);
+    if (openGross(L) + rec.gross > k.max_gross_pct * st.equity + 1e-6) throw new PaperError(`Your risk limits now block this trade: long plus short would pass ${(k.max_gross_pct * 100).toFixed(0)}% of the account`);
+    const { side, shares: sh } = rec, px = rec.pair.map(s => md.closes[s][i]), fee = fillCosts(side, sh, px, true, cfg.stock_costs), total = vals(fee);
+    const pos = { ...rec, entry_prices: px, entry_costs: fee, gross: sh[0] * px[0] + sh[1] * px[1],
+                  debit: Math.max(0, (side > 0 ? sh[1] * px[1] : sh[0] * px[0]) + total - st.equity),
+                  last_value: -side * sh[0] * px[0] + side * sh[1] * px[1], last_unrealized: -total, opened_at: new Date().toISOString().slice(0, 19) };
+    L.cash += side * sh[0] * px[0] - side * sh[1] * px[1] - total;
+    L.positions.push(pos);
+    delete L.pending[rec.id];
+    logLine(L, `PAPER OPEN ${rec.id}: ${rec.direction}, ${sh[0]} and ${sh[1]} shares, simulated`);
+    return pos;
+  }
+  function closeStock(L, rec, md, cfg) {
+    const mk = stockMark(rec, md, cfg);
+    if (mk.blocked) throw new PaperError("Load current prices for this pair before closing the trade.");
+    const fee = fillCosts(rec.side, rec.shares, mk.prices, false, cfg.stock_costs), total = vals(fee), pnl = mk.unrealized - total;
+    L.cash += mk.value - total;
+    L.positions = L.positions.filter(p => p !== rec);
+    const e = rec.entry_costs, closed = { ...rec, closed_quote_date: md.dates[md.dates.length - 1], exit_prices: mk.prices, exit_z: mk.frozen_z, dividends: mk.carry.dividends, pnl,
+      costs: { commission: e.commission + fee.commission, spread: e.spread + fee.spread, regulatory: e.regulatory + fee.regulatory, borrow: mk.carry.borrow, interest: mk.carry.interest } };
+    L.closed.push(closed);
+    logLine(L, `PAPER CLOSE ${rec.id}: result $${pnl.toFixed(2)} after costs, simulated`);
+    return closed;
+  }
+  // Options: queue the combination the model suggests (one of plan.top), so it can be confirmed like any proposal.
+  function paperQueueCombo(L, plan, c) {
+    if (L.positions.some(p => p.pair.includes(plan.pair[0]) && p.pair.includes(plan.pair[1]))) throw new PaperError("You already have a paper trade open on this pair");
+    const id = crc32(`${plan.pair}|${plan.date}|${c.key}`).toString(16).padStart(8, "0"), entryFees = c.cost - sum(c.legs.map(l => l.entry_price * MULT * l.contracts));
+    L.pending[id] = proposalRecord({ id, pair: plan.pair, quote_date: plan.date, legs: c.legs, signal: { z: plan.z }, direction: directionText(plan.z, ...plan.pair),
+                                     max_loss: c.cost, premium: c.cost - entryFees, entry_fees: entryFees });
+    return id;
+  }
+  function paperConfirm(L, id, md, cfg, mdFor = null) {
     const rec = L.pending[id];
     if (!rec) throw new PaperError("This suggestion is no longer available. Press “Check for a trade” again.");
     if (rec.quote_date !== md.dates[md.dates.length - 1])
       throw new PaperError(`This suggestion used prices from ${rec.quote_date}, but the market date is now ${md.dates[md.dates.length - 1]}. Check for a trade again.`);
-    const reasons = checkPortfolio(ledgerState(L, md, cfg), rec.max_loss, rec.legs.map(l => l.contracts), cfg.risk);
+    if (rec.kind === "stock") return confirmStock(L, rec, md, cfg, mdFor);
+    const reasons = checkPortfolio(ledgerState(L, mdFor || md, cfg), rec.max_loss, rec.legs.map(l => l.contracts), cfg.risk);
     if (reasons.length) throw new PaperError("Your risk limits now block this trade: " + reasons.join("; "));
     L.cash -= rec.max_loss;
     L.positions.push({ ...rec, opened_at: new Date().toISOString().slice(0, 19) });
@@ -1493,6 +1956,7 @@ const Engine = (() => {
   function paperClose(L, id, md, cfg) {
     const rec = L.positions.find(p => p.id === id);
     if (!rec) throw new PaperError("That paper trade isn't open.");
+    if (rec.kind === "stock") return closeStock(L, rec, md, cfg);
     if (!md.closes[rec.pair[0]] || !md.closes[rec.pair[1]]) throw new PaperError("Load the data this trade was opened with before closing it.");
     const d = md.dates[md.dates.length - 1];
     if (d < rec.quote_date) throw new PaperError(`This trade was opened on ${rec.quote_date}. Move the market date to that day or later to close it.`);
@@ -1524,7 +1988,8 @@ const Engine = (() => {
     computeSignal, signalSeries, ols, dickeyFuller, logs,
     slippage, buyPrice, sellPrice, fees, roundTripCost, checkLiquidity, checkParticipation, checkPortfolio, maxLossBudget,
     propose, walkForward, computeMetrics, Simulator, findDrifts, precedent, precedentConfig, monteCarloPlan, buildFactors, addBusdays, parseChain, withRealChains, chainRequest,
-    newLedger, ledgerMarks, ledgerState, paperScan, paperConfirm, paperClose, PaperError,
+    stockSignalConfig, proposeStock, stockPlan, walkForwardStock, StockSimulator, dividendsFromAdjusted, projectedDividends, isCanadian, runChecks, checkBorrow, shortInterestView, new13dSince, exitRule, frozenZ, openGross,
+    newLedger, ledgerMarks, ledgerState, paperScan, paperScanStock, paperQueueCombo, paperConfirm, paperClose, PaperError,
     qKey, qDte, qMid, qSpread, qSpreadPct, daysBetween, addDays, weekday,
     LIVE_TRADING_AVAILABLE, submitLiveOrder,
   };
@@ -1643,7 +2108,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     if (!rows.length) throw new DataError("No prices returned for that ticker.", "symbol");
     return rows.sort((x, y) => (x[0] < y[0] ? -1 : 1));
   }
-  async function tdBars(sym, interval, outputsize) {
+  async function tdBars(sym, interval, outputsize, adjust = "") { // adjust "all" = closes adjusted for dividends too
     if (inClaude) {
       const mcp = await caps.mcp;
       if (!mcp) throw new DataError("Prices can't load in this view.");
@@ -1659,7 +2124,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     const key = local.get("tdkey");
     if (!key) throw new DataError("Add your Twelve Data key.", "key");
     let r;
-    try { r = await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${interval}&outputsize=${outputsize}&apikey=${encodeURIComponent(key)}`); }
+    try { r = await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(sym)}&interval=${interval}&outputsize=${outputsize}${adjust ? `&adjust=${adjust}` : ""}&apikey=${encodeURIComponent(key)}`); }
     catch { throw new DataError("Couldn't reach Twelve Data. Check your connection."); }
     return parseBars(await r.json());
   }
@@ -1741,6 +2206,8 @@ if (typeof module !== "undefined") module.exports = Engine;
   // ------------------------------------------------------------ state
   const prefs = local.get("prefs3") || {};
   const S = {
+    mode: prefs.mode === "stocks" ? "stocks" : "options", // what to trade; remembered
+    sp: null, spExample: false, swf: null, divs: null, divAt: 0, quotes: {}, ledger: null, confirmClose: null, pos: null, posErr: null, posAt: 0, // shares mode and paper trades
     cfg: { ...E.defaultConfig() }, pair: prefs.pair || ["KO", "PEP"], custom: prefs.custom || [],
     status: "idle", error: null, hist: null, model: null, session: null, prev: null,
     pts: [], last: {}, lastTick: 0, dirty: false, prec: null, mc: null, mcAt: 0, mcBusy: false, mcErr: null,
@@ -1749,8 +2216,9 @@ if (typeof module !== "undefined") module.exports = Engine;
     fallback: null, pauseUntil: 0, lastM: 0, savedAt: 0, // data-source fallbacks and the saved live line
   };
   const savedRisk = local.get("risk");
-  if (savedRisk) S.cfg = { ...S.cfg, signal: { ...S.cfg.signal, ...(savedRisk.signal || {}) }, risk: { ...S.cfg.risk, ...(savedRisk.risk || {}) } };
-  const savePrefs = () => local.set("prefs3", { pair: S.pair, custom: S.custom });
+  if (savedRisk) S.cfg = { ...S.cfg, signal: { ...S.cfg.signal, ...(savedRisk.signal || {}) }, risk: { ...S.cfg.risk, ...(savedRisk.risk || {}) },
+    stock: { ...S.cfg.stock, ...(savedRisk.stock || {}) }, stock_costs: { ...S.cfg.stock_costs, ...(savedRisk.stock_costs || {}) }, checks: { ...S.cfg.checks, ...(savedRisk.checks || {}) } };
+  const savePrefs = () => local.set("prefs3", { pair: S.pair, custom: S.custom, mode: S.mode });
   const key = p => p.join("/");
   function pairList() {
     const seen = new Set(), out = [];
@@ -1769,7 +2237,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     series[a][session] = lastA; series[b][session] = lastB;
     const md = E.fromSeries(series, { rate: S.cfg.data.risk_free_rate });
     const t = md.dates.length - 1;
-    const sig = E.computeSignal(E.logs(md.closes[a]), E.logs(md.closes[b]), t, S.cfg.signal, md.dates[t]);
+    const sig = E.computeSignal(E.logs(md.closes[a]), E.logs(md.closes[b]), t, modeCfg().signal, md.dates[t]);
     if (bad(sig.z)) throw new DataError(sig.reasons[0] || "Not enough history for this pair.");
     const mean = sig.spread - sig.z * sig.resid_std;
     return { md, sig, alpha: sig.alpha, beta: sig.beta, mean, sd: sig.resid_std, prevA: md.closes[a][t - 1], prevB: md.closes[b][t - 1] };
@@ -1779,7 +2247,7 @@ if (typeof module !== "undefined") module.exports = Engine;
   async function loadPair(a, b, { silent = false } = {}) {
     const id = ++S.loadId;
     S.pair = [a, b]; savePrefs();
-    if (!silent) { S.fallback = null; S.status = "loading"; S.error = null; S.pts = []; S.last = {}; S.mc = null; S.mcErr = null; S.prec = null; S.model = null; S.facIn = null; S.fac = null; paint(true); }
+    if (!silent) { S.fallback = null; S.status = "loading"; S.error = null; S.pts = []; S.last = {}; S.mc = null; S.mcErr = null; S.prec = null; S.model = null; S.facIn = null; S.fac = null; S.sp = null; S.swf = null; S.divs = null; S.spExample = false; paint(true); }
     try {
       const [ha, hb] = [await daily(a), await daily(b)];
       const [ia, ib] = [await intraday(a), await intraday(b)];
@@ -1806,7 +2274,8 @@ if (typeof module !== "undefined") module.exports = Engine;
       S.status = "ready";
       Live.watch([a, b]);
       loadFactors(a, b, session, id);
-      if (S.fromAlert) runModel(); else updateTrade(true);
+      if (stocks()) { if (!silent) loadDividends(a, b, id); runModel(); }
+      else if (S.fromAlert) runModel(); else updateTrade(true);
     } catch (e) {
       if (id !== S.loadId) return;
       if (silent && S.status === "ready") { // keep showing the last good data
@@ -1850,7 +2319,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     const [a, b] = S.pair, reg = S.pts.filter(p => p.m <= CLOSE), lp = reg[reg.length - 1];
     if (lp) { S.hist[a] = { ...S.hist[a], [S.session]: lp.a }; S.hist[b] = { ...S.hist[b], [S.session]: lp.b }; }
     try { S.model = buildModel(a, b, S.hist[a], S.hist[b], day, S.last[a].p, S.last[b].p); } catch { return; }
-    S.session = day; S.pts = []; S.prec = null; S.mc = null; S.fac = null; S.facIn = null; S.mcErr = null;
+    S.session = day; S.pts = []; S.prec = null; S.mc = null; S.sp = null; S.swf = null; S.fac = null; S.facIn = null; S.mcErr = null;
     loadFactors(a, b, day, S.loadId);
   }
   setInterval(() => { if (S.status === "ready") paint(); }, 15000); // keep "updated Xs ago" honest when quiet
@@ -1923,14 +2392,15 @@ if (typeof module !== "undefined") module.exports = Engine;
     });
     if (id !== S.loadId) return;
     S.facIn = { earnings: haveE ? earnings : null, news: haveN ? news : null, market, chains, chainProblems: [...new Set(chainProblems)], stamp: Date.now() };
-    if (S.mc && !S.mcBusy) runModel(); // fold the factors into the current analysis
+    if ((stocks() ? S.sp : S.mc) && !S.mcBusy) runModel(); // fold the factors into the current analysis
   }
 
   // ------------------------------------------------------------ options model: Monte Carlo over every call/put combination
   const inRegular = () => { const l = S.pts[S.pts.length - 1]; return !!l && l.m >= OPEN && l.m <= CLOSE + 1; };
-  const isSignal = () => S.status === "ready" && inRegular() && S.model.sig.eligible && Math.abs(zOf(S.last[S.pair[0]].p, S.last[S.pair[1]].p)) >= S.cfg.signal.entry_z;
-  function updateTrade(force) { if (isSignal() && (force || !S.mc || Date.now() - S.mcAt > 60000)) runModel(); } // re-run at most once a minute
+  const isSignal = () => S.status === "ready" && inRegular() && S.model.sig.eligible && Math.abs(zOf(S.last[S.pair[0]].p, S.last[S.pair[1]].p)) >= modeCfg().signal.entry_z;
+  function updateTrade(force) { if ((stocks() || isSignal()) && (force || !(stocks() ? S.sp : S.mc) || Date.now() - S.mcAt > 60000)) runModel(); } // re-run at most once a minute
   function runModel() {
+    if (stocks()) return runStocks();
     if (S.status !== "ready" || S.mcBusy) return;
     S.mcBusy = true; paint();
     const id = S.loadId;
@@ -1948,6 +2418,118 @@ if (typeof module !== "undefined") module.exports = Engine;
       if (S.fromAlert) { S.fromAlert = false; const el = document.getElementById("model-card"); if (el) el.scrollIntoView({ block: "start" }); }
       if (id === S.loadId && S.mc && S.facIn && S.facIn.stamp !== S.mcFacStamp) runModel(); // factors arrived mid-run
     }, 40);
+  }
+
+  // ------------------------------------------------------------ shares mode: dividends, model, walk-forward test
+  const stocks = () => S.mode === "stocks";
+  const modeCfg = () => stocks() ? { ...S.cfg, signal: E.stockSignalConfig(S.cfg) } : S.cfg; // the signal limits of the mode on screen
+  const PRESET_RESULTS = {"rules":[{"name":"Default rules (shrink to fit the gap limit)","rows":[{"pair":["KO","PEP"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":197}},{"pair":["XOM","CVX"],"days":1158,"net":0.0197,"net_pnl":492.4469,"before_pnl":523.1593,"drawdown":0.0018,"trades":1,"win":1.0,"win_before":1.0,"avg":492.4469,"ci":null,"avg_before":523.1593,"ci_before":null,"costs":30.7124,"cost_lines":{"commission":4.0,"spread":24.7848,"regulatory":0.5477,"borrow":1.3799,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":187}},{"pair":["V","MA"],"days":1158,"net":-0.0075,"net_pnl":-188.3659,"before_pnl":-103.3306,"drawdown":0.0366,"trades":3,"win":0.6667,"win_before":0.6667,"avg":-62.7886,"ci":[-290.85,165.27],"avg_before":-34.4435,"ci_before":[-263.5,194.61],"costs":85.0353,"cost_lines":{"commission":12.0,"spread":63.5193,"regulatory":1.3399,"borrow":8.1762,"interest":0.0},"dividends":12.92,"open":false,"rejected":{"unreliable":144,"too_far":3}},{"pair":["HD","LOW"],"days":1158,"net":-0.0253,"net_pnl":-633.7064,"before_pnl":-464.9014,"drawdown":0.035,"trades":6,"win":0.3333,"win_before":0.3333,"avg":-105.6177,"ci":[-197.84,-4.58],"avg_before":-77.4836,"ci_before":[-169.76,23.41],"costs":168.805,"cost_lines":{"commission":24.0,"spread":125.9634,"regulatory":2.6736,"borrow":16.168,"interest":0.0},"dividends":30.5,"open":false,"rejected":{"unreliable":228,"too_far":1}},{"pair":["JPM","BAC"],"days":1158,"net":-0.0133,"net_pnl":-331.7543,"before_pnl":-273.7504,"drawdown":0.0141,"trades":2,"win":0.0,"win_before":0.0,"avg":-165.8771,"ci":[-188.12,-143.63],"avg_before":-136.8752,"ci_before":[-157.25,-116.5],"costs":58.0039,"cost_lines":{"commission":8.97,"spread":45.7802,"regulatory":1.057,"borrow":2.1967,"interest":0.0},"dividends":62.37,"open":false,"rejected":{"unreliable":184}},{"pair":["MCD","YUM"],"days":1158,"net":-0.0126,"net_pnl":-313.7816,"before_pnl":-270.5295,"drawdown":0.0308,"trades":2,"win":0.5,"win_before":0.5,"avg":-156.8908,"ci":[-559.3,245.52],"avg_before":-135.2647,"ci_before":[-533.17,262.64],"costs":43.2521,"cost_lines":{"commission":8.0,"spread":33.5298,"regulatory":0.7195,"borrow":1.0028,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":190}}],"all":{"trades":14,"net_pnl":-975.1613,"before_pnl":-589.3526,"costs":385.8088,"win":0.4286,"avg":-69.6544,"ci":[-191.49,51.73],"avg_before":-42.0966,"ci_before":[-163.8,78.46]}},{"name":"Skip trades over the gap limit","rows":[{"pair":["KO","PEP"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":197}},{"pair":["XOM","CVX"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":177,"gap":1}},{"pair":["V","MA"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":144,"too_far":3,"gap":4}},{"pair":["HD","LOW"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"gap":10,"unreliable":214,"too_far":1}},{"pair":["JPM","BAC"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"gap":2,"unreliable":193}},{"pair":["MCD","YUM"],"days":1158,"net":0.0,"net_pnl":0.0,"before_pnl":0.0,"drawdown":0.0,"trades":0,"win":0.0,"win_before":0.0,"avg":0.0,"ci":null,"avg_before":0.0,"ci_before":null,"costs":0,"cost_lines":{"commission":0.0,"spread":0.0,"regulatory":0.0,"borrow":0.0,"interest":0.0},"dividends":0.0,"open":false,"rejected":{"unreliable":201,"gap":1,"hedge_error":1}}],"all":{"trades":0,"net_pnl":0.0,"before_pnl":0.0,"costs":0.0,"win":null,"avg":null,"ci":null,"avg_before":null,"ci_before":null}}],"from":"2022-05-12","to":"2026-12-22"}; // app/preset_results.json, put here by build.py
+  async function dividends(sym) { // {ex-date: $ per share} from Twelve Data's dividend-adjusted closes; null = not checked
+    const c = local.get("div." + sym), raw = (local.get("td." + sym) || {}).series;
+    if (c && (c.last >= lastClosedSession() || Date.now() - c.fetchedAt < 12 * 3600 * 1000)) return c.book;
+    if (inClaude || !raw) return c ? c.book : null;
+    try {
+      const adj = {};
+      for (const [d, v] of await tdBars(sym, "1day", 1600, "all")) adj[d.slice(0, 10)] = v;
+      const book = E.dividendsFromAdjusted(raw, adj);
+      local.set("div." + sym, { fetchedAt: Date.now(), last: Object.keys(adj).sort().pop(), book });
+      return book;
+    } catch { return c ? c.book : null; }
+  }
+  async function loadDividends(a, b, id) {
+    if (!stocks()) return;
+    const got = { [a]: await dividends(a), [b]: await dividends(b) };
+    if (id !== S.loadId) return;
+    S.divs = got; S.divAt = Date.now();
+    if (stocks() && S.status === "ready") { S.swf = null; runStocks(); }
+  }
+  const divBook = (...syms) => Object.fromEntries(syms.filter(s => S.divs && S.divs[s]).map(s => [s, S.divs[s]]));
+
+  // ------------------------------------------------------------ positioning data: FINRA short interest and SEC filings,
+  // collected twice a day by the public repository's own job. No file, or an old one, reads "not checked".
+  const POS_URL = "https://raw.githubusercontent.com/ThanosCodeMaster/pairs-lab-app/main/data/latest.json";
+  async function fetchPositions() {
+    if (inClaude) return;
+    S.posAt = Date.now();
+    const before = JSON.stringify(S.pos);
+    try {
+      const r = await fetch(POS_URL, { cache: "no-cache" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = await r.json();
+      if (!j || typeof j.stocks !== "object") throw new Error("unexpected file");
+      S.pos = j; S.posErr = null;
+    } catch (e) { S.posErr = e.message; } // the last good file stays; the checks judge its age themselves
+    if (before !== JSON.stringify(S.pos) && stocks() && S.status === "ready") runStocks(); else paint();
+  }
+  const withChecks = md => ({ ...md, positioning: S.pos ? S.pos.stocks : null, borrow: local.get("borrow") || {}, today: nyParts(Date.now()).day });
+
+  function ledger() { // until the first paper trade it follows the account size in settings
+    const L = S.ledger || (S.ledger = local.get("ledger2") || E.newLedger(S.cfg));
+    return L.positions.length || L.closed.length || L.starting_equity === S.cfg.risk.starting_equity ? L : (S.ledger = E.newLedger(S.cfg));
+  }
+  const saveLedger = () => local.set("ledger2", S.ledger);
+  function mdFor(rec) { // market data for an open trade: the pair on screen, or saved history plus the latest quote
+    const [a, b] = rec.pair;
+    try {
+      if (S.status === "ready" && key(rec.pair) === key(S.pair)) {
+        const md = buildModel(a, b, S.hist[a], S.hist[b], S.session, S.last[a].p, S.last[b].p).md;
+        return withChecks({ ...E.withRealChains(md, (S.facIn && S.facIn.chains) || {}), dividends: divBook(a, b) });
+      }
+      const ser = {}, divs = {}, chains = {}, quoted = [a, b].every(s => S.quotes[s]) && S.quotes[a].day === S.quotes[b].day ? S.quotes[a].day : null;
+      for (const s of [a, b]) {
+        const c = local.get("td." + s), d = local.get("div." + s), ch = local.get("chain." + s);
+        if (!c) return null;
+        ser[s] = { ...c.series };
+        if (quoted && quoted >= c.last) ser[s][quoted] = S.quotes[s].p;
+        if (d && d.book) divs[s] = d.book;
+        if (ch && ch.payload) chains[s] = E.parseChain(ch.payload, s);
+      }
+      return withChecks({ ...E.withRealChains(E.fromSeries(ser, { rate: S.cfg.data.risk_free_rate }), chains), dividends: divs });
+    } catch { return null; }
+  }
+  async function refreshOpenTrades() { // trades on other pairs: latest quote every minute, history and dividends when they go stale
+    if (inClaude || !local.get("tdkey")) return;
+    const syms = [...new Set(ledger().positions.filter(r => key(r.pair) !== key(S.pair)).flatMap(r => r.pair))];
+    for (const s of syms) {
+      const q = await finnhubQuote(s);
+      if (q) S.quotes[s] = { p: q.c, day: nyParts(q.t * 1000).day };
+    }
+    const due = syms.find(s => { const c = local.get("td." + s); return !c || (c.last < lastClosedSession() && Date.now() - c.fetchedAt > 12 * 3600 * 1000); });
+    if (due && Date.now() > S.pauseUntil) { try { await daily(due); await dividends(due); } catch { /* the last value stays */ } } // one stock a minute keeps inside the credit limit
+    if (syms.length) paint();
+  }
+  setInterval(refreshOpenTrades, 60000);
+
+  function runStocks(example = S.spExample) {
+    if (S.status !== "ready" || S.mcBusy) return;
+    S.mcBusy = true; S.spExample = example; paint();
+    const id = S.loadId;
+    setTimeout(() => {
+      try {
+        const [a, b] = S.pair, cfg = S.cfg, L = ledger(), fi = S.facIn || {};
+        const md = { ...buildModel(a, b, S.hist[a], S.hist[b], S.session, S.last[a].p, S.last[b].p).md, dividends: divBook(a, b) };
+        const live = withChecks(md);
+        const fac = E.buildFactors(md, S.pair, md.dates.length - 1, modeCfg(), fi.earnings || null, fi.news || null, fi.market || null);
+        const plan = E.stockPlan(live, S.pair, cfg, null, 4000, E.ledgerState(L, mdFor, cfg), E.openGross(L), fac.model, null, example);
+        if (id === S.loadId && stocks()) {
+          S.sp = plan; S.fac = fac; S.mcAt = Date.now(); S.mcErr = null; S.mcFacStamp = S.facIn && S.facIn.stamp;
+          if (!S.swf) S.swf = E.walkForwardStock({ ...md, dates: md.dates.slice(0, -1), closes: Object.fromEntries(Object.entries(md.closes).map(([s, c]) => [s, c.slice(0, -1)])) }, S.pair, cfg); // finished days only
+        }
+      } catch (e) { if (id === S.loadId) S.mcErr = e.message; }
+      S.mcBusy = false; paint();
+      if (S.fromAlert) { S.fromAlert = false; const el = document.getElementById("model-card"); if (el) el.scrollIntoView({ block: "start" }); }
+      if (id === S.loadId && stocks() && S.divs && Object.values(S.divs).some(x => !x) && Date.now() - S.divAt > 90000) loadDividends(...S.pair, id); // retry
+    }, 40);
+  }
+  function setMode(m) {
+    if (S.mode === m) return;
+    S.mode = m; S.sp = null; S.mc = null; S.mcErr = null; S.spExample = false; savePrefs();
+    if (S.status === "ready") {
+      const [a, b] = S.pair;
+      try { S.model = buildModel(a, b, S.hist[a], S.hist[b], S.session, S.last[a].p, S.last[b].p); } catch { /* keep the old bands */ }
+      if (stocks()) { if (S.divs) runStocks(); else { runStocks(); loadDividends(a, b, S.loadId); } } else updateTrade(true);
+    }
+    paint(true);
   }
 
   // ------------------------------------------------------------ watcher status line (ntfy), once a minute
@@ -2035,7 +2617,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     if (S.status === "error") return `<section class="card empty"><h3 class="mid">Couldn't load ${esc(pairLabel(S.pair))}</h3><p class="note">${esc(S.error.msg)}</p>
       <div class="row-btns">${S.error.kind === "key" ? `<button class="btn primary" data-act="sheet" data-s="settings">Open settings</button>` : ""}<button class="btn" data-act="retry">Try again</button></div></section>`;
     if (S.status !== "ready") return "";
-    const [a, b] = S.pair, M = S.model, la = S.last[a].p, lb = S.last[b].p, z = zOf(la, lb), az = Math.abs(z), entry = S.cfg.signal.entry_z;
+    const [a, b] = S.pair, M = S.model, la = S.last[a].p, lb = S.last[b].p, z = zOf(la, lb), az = Math.abs(z), entry = modeCfg().signal.entry_z;
     const band = az < 1 ? ["Within 1σ", ""] : az < 2 ? ["Within 2σ", "drift"] : ["Beyond 2σ", "down"];
     const rich = z > 0 ? a : b;
     const unstable = !M.sig.eligible;
@@ -2184,9 +2766,165 @@ if (typeof module !== "undefined") module.exports = Engine;
         In the simulations the gap closed within ${plan.horizon} days on ${pct(plan.converged_share, 0, false)} of paths (median exit day ${plan.median_exit_day}).
         Only bought options are considered, so the max loss is what you pay.</p></details>
       <p class="note">${c.legs.every(l => l.quote && !l.quote.modeled) ? "Quotes are from the last close and the regimes are assumptions." : "Option prices are modeled and the regimes are assumptions."} Check live quotes with your broker before trading. Not financial advice.</p>
-      <div><button class="btn sm" data-act="run-model">Re-run</button></div>
+      <div class="row-btns"><button class="btn sm" data-act="paper-open">Open paper trade</button><button class="btn sm" data-act="run-model">Re-run</button></div>
     </section>`;
   }
+
+  // ------------------------------------------------------------ shares mode: views
+  const modeSwitch = () => `<div class="seg mode" role="group" aria-label="What to trade">${[["options", "Options"], ["stocks", "Stocks"]].map(([m, t]) =>
+    `<button data-act="mode" data-m="${m}" aria-pressed="${S.mode === m}">${t}</button>`).join("")}</div>`;
+  const row = (t, r, s = "", cls = "") => `<div class="item flat"><span><span class="t">${t}</span>${s ? `<span class="s">${s}</span>` : ""}</span><span class="r ${cls}">${r}</span></div>`;
+  const stat = (label, v, cls = "", sub = "") => `<div class="stat"><span class="label">${label}</span><span class="v ${cls}">${v}</span>${sub ? `<span class="small muted">${sub}</span>` : ""}</div>`;
+  const tone = v => bad(v) || Math.round(v) === 0 ? "" : v > 0 ? "up" : "down";
+  const range = c => c ? `<span class="nb">${money(c[0], true)}</span> to <span class="nb">${money(c[1], true)}</span>` : "–";
+  const dollars2 = v => bad(v) ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(2)}`;
+  const canadian = () => S.pair.filter(E.isCanadian);
+  const accountNote = () => `<p class="note">Shorting needs a non-registered margin account. A TFSA or RRSP can't hold a short.</p>
+    ${canadian().length ? `<p class="note warn">${esc(canadian().join(" and "))}: listed in Canada. IBKR Canada doesn't accept API orders for Canadian-listed stocks from your own software.</p>` : ""}`;
+
+  function viewStocks(z) {
+    const plan = S.sp, k = S.cfg.stock, r = plan && plan.result, trade = r && r.type === "stock" && !r.blocked.length;
+    const head = `<div class="head"><div><h3 class="mid">Long/short trade</h3><div class="small muted">Buy one, short the other</div></div>
+      ${trade ? `<span class="pill down">Signal</span>` : `<span class="pill">No trade</span>`}</div>`;
+    if (!plan) return `<section class="card" id="model-card">${head}${S.mcErr ? `<p class="note warn">${esc(S.mcErr)}</p>` : `<p class="note"><span class="spin"></span>Sizing the trade and simulating 4,000 markets…</p>`}</section>`;
+    if (r.type !== "stock") return `<section class="card" id="model-card">${head}
+      <div class="list">${r.reasons.map(x => `<p class="note">${esc(x)}</p>`).join("")}</div>
+      ${plan.signal.beta > 0 && Math.abs(z) > k.exit_z && Math.abs(z) < k.stop_z ? `<div class="row-btns"><button class="btn sm" data-act="example">Show an example at ${zf(z)}σ</button></div>` : ""}
+      ${accountNote()}</section>`;
+    const [a, b] = r.pair, st = E.ledgerState(ledger(), mdFor, S.cfg), x = plan.exit_prices, c = plan.costs, total = Object.values(c).reduce((s, v) => s + v, 0);
+    const leg = (i) => { const short = (i === 0) === (r.side > 0); return `<div class="leg"><span class="tag ${short ? "put" : "call"}">${short ? "SHORT" : "BUY"}</span>
+      <div><div class="t">${r.shares[i].toLocaleString("en-US")} ${esc(r.pair[i])}</div><div class="s">${cents(r.prices[i])} a share</div></div><div class="r">${money(r.dollars[i])}</div></div>`; };
+    const past = PRESET_RESULTS && PRESET_RESULTS.rules.map(g => g.all).find(g => g.trades);
+    const maxAbs = Math.max(...Object.values(plan.by_regime).map(Math.abs), 1);
+    const regimes = plan.regimes.map(g => { const v = plan.by_regime[g.name] ?? 0, w = Math.abs(v) / maxAbs * 50;
+      return `<div class="bar"><div>${esc(g.name)}<small>${pct(g.weight, 0, false)} of paths</small></div>
+        <div class="track"><i style="left:${v >= 0 ? 50 : 50 - w}%;width:${w}%;background:var(${v >= 0 ? "--up" : "--down"})"></i><span class="zero-l"></span></div><div class="val ${tone(v)}">${money(v, true)}</div></div>`; }).join("");
+    return `<section class="card ${trade ? "signal" : ""}" id="model-card">${head}
+      ${r.blocked.length ? `<p class="note warn"><b>Example only.</b> ${esc(r.blocked.join(". "))}.</p>` : ""}
+      ${leg(0)}${leg(1)}
+      <div class="stats">
+        ${stat("Planned loss", money(r.planned_loss), "down", `at the ${k.stop_z}σ stop`)}
+        ${stat(`${pct(k.gap_move, 0, false)} gap loss`, money(r.gap_loss), "down", "one leg jumps")}
+        ${stat("Expected P&amp;L", money(plan.ev, true), tone(plan.ev), `${money(plan.ev_before, true)} before costs`)}
+        ${stat("Win chance", pct(plan.pop, 0, false))}
+        ${stat("Gross exposure", money(r.gross), "", `${pct(r.gross / st.equity, 0, false)} of account`)}
+        ${stat("Net exposure", money(r.net, true), "", r.net > 0 ? "net long" : r.net < 0 ? "net short" : "")}
+        ${stat("Margin (estimate)", money(r.margin_estimate), "", `${pct(k.margin_pct, 0, false)} of each leg`)}
+        ${stat("Worst 5% (avg)", money(plan.cvar5, true), "down")}
+      </div>
+      ${r.flags.length ? `<p class="note">${esc(r.flags.join(". "))}.</p>` : ""}
+      <p class="note">The planned loss is not a limit. A short has no maximum loss: ${pct(plan.beyond_planned, 0, false)} of simulations lost more.</p>
+      ${plan.ev <= 0 ? `<p class="note warn">Loses money on average in the simulations.</p>` : past && past.avg < 0 ? `<p class="note warn">Expected P&amp;L comes from simulations that assume the gap usually closes. In real past prices it often didn't: ${past.trades} test trades on the preset pairs lost ${money(-past.avg)} each on average.</p>` : ""}
+      <div><div class="label">Exit when</div><div class="list">
+        ${row(`Gap closes to ${zf(x.target_z)}σ`, cents(x.target_a), `${esc(a)} price if ${esc(b)} stays at ${cents(r.prices[1])}`)}
+        ${row(`Gap widens to ${zf(x.stop_z)}σ`, cents(x.stop_a), "stop")}
+        ${row("Time runs out", dShort(E.addBusdays(S.session, x.max_days)), `${x.max_days} trading days`)}</div></div>
+      <div><div class="label">Average cost per trade</div><div class="list tight">
+        ${row("Commissions", dollars2(c.commission), "4 fills")}${row("Spread and slippage", dollars2(c.spread), "assumption")}${row("SEC and FINRA fees", dollars2(c.regulatory), "on sales")}
+        ${row("Borrow fee", dollars2(c.borrow), `${borrowQuote(r.side > 0 ? a : b) ? "you entered" : "assumption"}: ${pct(r.borrow_fee, 2, false)} a year`)}${row("Margin interest", dollars2(c.interest), c.interest ? "assumption" : "none: buys fit in your cash")}
+        ${row("<b>Total</b>", `<b>${dollars2(total)}</b>`)}
+        ${row("Dividends", plan.dividends == null ? "Not checked" : dollars2(plan.dividends), plan.dividends == null ? "missing from these numbers" : "received minus paid, estimate", plan.dividends == null ? "drift" : "")}</div></div>
+      <div class="row-btns">${trade ? `<button class="btn primary" data-act="paper-open">Open paper trade</button>` : ""}<button class="btn sm" data-act="run-model">Re-run</button></div>
+      ${accountNote()}
+      <details data-k="s-reg" ${S.open.has("s-reg") ? "open" : ""}><summary>Outcome by market regime</summary><div class="bars">${regimes}</div></details>
+      <details data-k="s-fac" ${S.open.has("s-fac") ? "open" : ""}><summary>News and earnings</summary>${factorsView(plan)}</details>
+      <details data-k="s-in" ${S.open.has("s-in") ? "open" : ""}><summary>Model inputs</summary><p class="note">Hedge ratio ${r.model.beta.toFixed(2)} · 1σ = ${pct(r.model.sd, 2, false)} · half-life ${plan.signal.half_life.toFixed(1)} days · Dickey-Fuller ${plan.signal.adf_t.toFixed(2)} · hedge error ${pct(r.hedge_error, 1, false)} after rounding. This model is frozen when you open the trade.</p></details>
+    </section>`;
+  }
+
+  // ------------------------------------------------------------ positioning card
+  const borrowQuote = s => { const q = (local.get("borrow") || {})[s]; return q && q.fee != null ? q : null; };
+  const MARK = { ok: ["ok", "OK"], info: ["info", "Info"], warn: ["warn", "Warning"], block: ["block", "Blocks"], unchecked: ["none", "Not checked"] };
+  function viewChecks(z) {
+    const [a, b] = S.pair, plan = S.sp, r = plan && plan.result, side = r && r.type === "stock" ? r.side : z >= 0 ? 1 : -1, short = side > 0 ? a : b;
+    const md = withChecks({ dates: (S.hist && S.model && S.model.md.dates) || [] }), asof = md.today;
+    const shares = r && r.type === "stock" ? r.shares[side > 0 ? 0 : 1] : 0;
+    const found = [...E.runChecks(S.pair, side, asof, md.dates, md.positioning, S.cfg), E.checkBorrow(short, shares, md.borrow, asof, S.cfg)];
+    const views = S.pair.map(s => E.shortInterestView((md.positioning || {})[s], asof, S.cfg));
+    const cell = f => views.map(v => `<td>${v ? f(v) : "Not checked"}</td>`).join(""), na = "Not checked";
+    const n = l => found.filter(f => f.level === l).length;
+    const pill = n("block") ? `<span class="pill down">Blocked</span>` : n("warn") ? `<span class="pill drift">${plural(n("warn"), "warning")}</span>` : n("unchecked") ? `<span class="pill">${n("unchecked")} not checked</span>` : `<span class="pill up">Clear</span>`;
+    return `<section class="card" id="checks-card"><div class="head"><div><h3 class="mid">Safety checks</h3><div class="small muted">If you short ${esc(short)}</div></div>${pill}</div>
+      <div class="list">${found.map(f => `<div class="chk"><span class="mark ${MARK[f.level][0]}">${MARK[f.level][1]}</span><span>${esc(f.text)}</span></div>`).join("")}</div>
+      <div class="row-btns"><button class="btn sm" data-act="sheet" data-s="borrow">Enter borrow fees</button></div>
+      <details data-k="s-si" ${S.open.has("s-si") ? "open" : ""}><summary>Short interest</summary><div class="scroll"><table class="tbl"><tr><th></th><th>${esc(a)}</th><th>${esc(b)}</th></tr>
+        <tr><td>% of shares</td>${cell(v => v.pct == null ? na : pct(v.pct, 1, false))}</tr><tr><td>Since last report</td>${cell(v => v.change == null ? na : pct(v.change, 0))}</tr>
+        <tr><td>Days to cover</td>${cell(v => bad(v.dtc) ? na : v.dtc.toFixed(1))}</tr><tr><td>Settled</td>${cell(v => dShort(v.settled))}</tr><tr><td>Published</td>${cell(v => dShort(v.published) + (v.old ? " (old)" : ""))}</tr></table></div></details>
+      <p class="note">Short interest: FINRA, non-commercial use. Filings: SEC EDGAR.${S.pos ? ` Collected ${esc(dShort(S.pos.date))}.` : ` No data yet${S.posErr ? ` (${esc(S.posErr)})` : ""}.`}</p></section>`;
+  }
+
+  function resultRow(x) {
+    return `<tr><td>${esc(x.pair.join("/"))}</td><td class="${tone(x.net_pnl)}">${x.trades ? pct(x.net, 1) : "–"}</td><td>${x.trades ? pct(x.drawdown, 1, false) : "–"}</td><td>${x.trades}</td><td>${x.trades ? pct(x.win, 0, false) : "–"}</td>
+      <td class="${tone(x.avg)}">${x.trades ? money(x.avg, true) : "–"}</td><td>${range(x.ci)}</td><td>${x.trades ? money(x.costs) : "–"}</td></tr>`;
+  }
+  const RHEAD = `<tr><th>Pair</th><th>Net</th><th>Max drop</th><th>Trades</th><th>Wins</th><th>Avg</th><th>90% range</th><th>Costs</th></tr>`;
+  function viewTest() { // walk-forward test of the pair on screen, plus the saved run on every preset pair
+    const t = S.swf, P = PRESET_RESULTS;
+    if (!t && !P) return "";
+    let body = "";
+    if (t) {
+      const m = t.metrics, b = t.before, n = m.trades, codes = {}; t.rejections.forEach(r => codes[r.code] = (codes[r.code] || 0) + 1);
+      const blocked = (codes.gap || 0) + (codes.hedge_error || 0) + (codes.too_small || 0);
+      body = `<div class="small muted">${esc(S.pair.join("/"))}, ${dMon(t.equity_dates[0])} to ${dMon(t.equity_dates[t.equity_dates.length - 1])}, on days the rules never saw</div>
+        ${n ? `<div class="stats">${stat("Net return", pct(m.total_return, 1), tone(m.net_pnl))}${stat("Max drawdown", pct(m.max_drawdown, 1, false))}${stat("Trades", n)}${stat("Win rate", pct(m.win_rate, 0, false))}
+          ${stat("Average trade", money(m.mean_trade_pnl, true), tone(m.mean_trade_pnl), `90% range ${range(m.mean_trade_ci90)}`)}${stat("Total costs", money(m.total_costs))}</div>
+        <div class="scroll"><table class="tbl"><tr><th></th><th>P&amp;L</th><th>Wins</th><th>Avg</th><th>90% range</th></tr>
+          <tr><td>Before costs</td><td class="${tone(b.net_pnl)}">${money(b.net_pnl, true)}</td><td>${pct(b.win_rate, 0, false)}</td><td>${money(b.mean_trade, true)}</td><td>${range(b.ci90)}</td></tr>
+          <tr><td>After costs</td><td class="${tone(m.net_pnl)}">${money(m.net_pnl, true)}</td><td>${pct(m.win_rate, 0, false)}</td><td>${money(m.mean_trade_pnl, true)}</td><td>${range(m.mean_trade_ci90)}</td></tr></table></div>`
+          : `<div class="big">0 trades</div><p class="note">${blocked ? `${plural(blocked, "setup")} passed the signal checks, but your size limits blocked ${blocked === 1 ? "it" : "all of them"}.` : "No setup passed the signal checks."}</p>`}
+        ${t.warnings.map(w => `<p class="note warn">${esc(w)}</p>`).join("")}`;
+    }
+    const all = !P ? "" : P.rules.map((g, i) => `<div><div class="label">${i ? "If trades over the gap limit are skipped" : "Your rules"}</div>
+      <div class="scroll"><table class="tbl">${RHEAD}${g.rows.map(resultRow).join("")}</table></div>
+      <p class="note ${g.all.trades ? "warn" : ""}">${g.all.trades ? `All pairs: ${g.all.trades} trades, ${money(g.all.net_pnl, true)} after costs, ${money(g.all.before_pnl, true)} before. Average ${money(g.all.avg, true)} (90% range ${range(g.all.ci)}).${g.all.trades < 30 ? " Too few trades to judge." : ""}` : "No trades on any pair: the gap limit blocked almost every setup that passed the signal checks."}</p></div>`).join("");
+    return `<section class="card test"><h3 class="mid">Has it worked?</h3>${body}
+      ${P ? `<details data-k="s-all" ${S.open.has("s-all") ? "open" : ""}><summary>All preset pairs, tested to ${dMon(P.to)}</summary><div class="stack">${all}</div></details>` : ""}
+      <p class="note">Tested without the safety checks. Past results don't predict future ones.</p></section>`;
+  }
+  const dMon = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+  function viewPaper() { // the paper ledger, both modes
+    const L = ledger();
+    if (!L.positions.length && !L.closed.length) return "";
+    const marks = E.ledgerMarks(L, mdFor, S.cfg), eq = E.ledgerState(L, mdFor, S.cfg).equity; saveLedger();
+    const pos = marks.map(m => { const r = m.record, stock = r.kind === "stock", sure = S.confirmClose === r.id;
+      const what = stock ? r.pair.map((s, i) => `${(i === 0) === (r.side > 0) ? "Short" : "Long"} ${r.shares[i]} ${s}`).join(" · ") : r.legs.map(l => `${l.contracts} ${l.symbol} ${l.right === "C" ? "call" : "put"}${l.contracts > 1 ? "s" : ""} $${l.strike}`).join(" + ");
+      const sub = stock ? `Entry model ${zf(m.frozen_z)}σ · refitted ${zf(m.z)}σ · day ${m.held} of ${S.cfg.stock.max_hold_days}` : `Drift ${zf(m.z)}σ${bad(m.dte) ? "" : ` · ${m.dte} days to expiry`}`;
+      return `<div class="pos"><div class="item flat"><span><span class="t">${esc(what)}</span><span class="s">${esc(m.blocked || sub)}</span></span><span class="r ${tone(m.unrealized)}">${money(m.unrealized, true)}</span></div>
+        ${m.exits.map(x => `<p class="note warn"><b>Exit now:</b> ${esc(x)}</p>`).join("")}${(m.warnings || []).map(w => `<p class="note warn">${esc(w)}</p>`).join("")}
+        <div class="row-btns"><button class="btn sm ${sure ? "primary" : ""}" data-act="paper-close" data-id="${esc(r.id)}">${sure ? "Confirm close" : "Close"}</button></div></div>`; }).join("");
+    const done = L.closed.slice(-10).reverse().map(r => row(esc(r.kind === "stock" ? r.direction : r.pair.join("/") + " options"), money(r.pnl, true), `${dShort(r.quote_date)} to ${dShort(r.closed_quote_date)}`, tone(r.pnl))).join("");
+    return `<section class="card" id="paper-card"><div class="head"><h3 class="mid">Paper trades</h3><span class="pill">${money(eq)} account</span></div>
+      ${pos || `<p class="note">Nothing open.</p>`}
+      ${done ? `<details data-k="p-done" ${S.open.has("p-done") ? "open" : ""}><summary>Closed (${L.closed.length})</summary><div class="list tight">${done}</div></details>` : ""}</section>`;
+  }
+  function paperOpen() {
+    const L = ledger(), [a, b] = S.pair;
+    try {
+      const md = mdFor({ pair: S.pair });
+      if (!md) throw new Error("Prices aren't loaded yet");
+      let id;
+      if (stocks()) {
+        const { result } = E.paperScanStock(L, md, S.pair, S.cfg, mdFor); // sized again at the latest price
+        if (result.type !== "stock") throw new Error(result.reasons[0]);
+        id = result.id;
+      } else id = E.paperQueueCombo(L, S.mc, S.mc.top[0]);
+      E.paperConfirm(L, id, md, S.cfg, mdFor);
+      saveLedger(); toast(`Paper trade opened${phaseNow().phase === "open" ? "" : " at the last price (market closed)"}`);
+      const el = document.getElementById("paper-card"); if (el) el.scrollIntoView({ block: "center" });
+    } catch (e) { toast(e.message); }
+  }
+  function paperClose(id) {
+    if (S.confirmClose !== id) { S.confirmClose = id; paint(); return; }
+    S.confirmClose = null;
+    try {
+      const L = ledger(), rec = L.positions.find(p => p.id === id), md = rec && mdFor(rec);
+      if (!md) throw new Error("Prices for this pair aren't loaded. Select it above first.");
+      const c = E.paperClose(L, id, md, S.cfg);
+      saveLedger(); toast(`Closed: ${money(c.pnl, true)}`);
+    } catch (e) { toast(e.message); }
+  }
+
 
   function watchLine() {
     const w = S.watch;
@@ -2199,6 +2937,14 @@ if (typeof module !== "undefined") module.exports = Engine;
   }
 
   function sheetView() {
+    if (S.sheet === "borrow") {
+      const saved = local.get("borrow") || {};
+      return sheet(`<h2>Borrow fees</h2><p class="note">Copy these from your broker. Leave a fee empty to use the ${pct(S.cfg.stock_costs.borrow_fee_annual, 2, false)} assumption.</p>
+        ${S.pair.map((s, i) => { const q = saved[s] || {}; return `<div class="field"><label class="label" for="bf-${i}">${esc(s)} fee, % a year</label><input class="input plain" id="bf-${i}" type="number" min="0" step="0.01" value="${q.fee == null ? "" : +(q.fee * 100).toFixed(4)}"></div>
+          <div class="field"><label class="label" for="ba-${i}">${esc(s)} shares available</label><input class="input plain" id="ba-${i}" type="number" min="0" step="1" value="${q.available ?? ""}">
+          <small>${q.at ? `Entered ${esc(q.at.replace("T", " "))} New York` : "Not entered"}</small></div>`; }).join("")}
+        <button class="btn primary block" data-act="save-borrow">Save</button>`);
+    }
     if (S.sheet === "settings") {
       const f = (id, label, val, help, type = "password") => `<div class="field"><label class="label" for="${id}">${label}</label>
         <input class="input plain" id="${id}" type="${type}" placeholder="${val}" autocomplete="off" spellcheck="false">${help ? `<small>${help}</small>` : ""}</div>`;
@@ -2210,9 +2956,18 @@ if (typeof module !== "undefined") module.exports = Engine;
         ${f("k-fh", "Finnhub key (live trades)", local.get("fhkey") ? "Saved · paste to replace" : "For live updates", "Free at finnhub.io → Dashboard → API key.")}
         ${f("k-md", "MarketData.app token (real option quotes)", local.get("mdkey") ? "Saved · paste to replace" : "Optional", "Free at marketdata.app → Dashboard → Generate token. Quotes are from the last close.")}
         ${f("k-nt", "Alert topic (watcher status)", local.get("ntfytopic") ? "Saved · paste to replace" : "pairslab-…", "")}`}
-        ${n("signal", "entry_z", "Trade signal at (σ)", 1, 0.1)}
+        ${n(stocks() ? "stock" : "signal", "entry_z", "Trade signal at (σ)", 1, 0.1)}
         ${n("risk", "starting_equity", "Account size for sizing ($)", 1, 1000)}
-        ${n("risk", "max_loss_per_trade_pct", "Max loss per trade (%)", 100, 0.5)}
+        ${n("risk", "max_loss_per_trade_pct", stocks() ? "Planned loss per trade (%)" : "Max loss per trade (%)", 100, 0.5)}
+        ${stocks() ? `<div class="field"><label class="label" for="s-gap">If a 10% gap would lose too much</label><select class="input plain" id="s-gap">
+            ${[["shrink", "Shrink the trade to fit"], ["reject", "Skip the trade"]].map(([v, t]) => `<option value="${v}" ${S.cfg.stock.on_gap_limit === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+          ${[["block_13d", "New activist filing (13D)"], ["block_short_interest", "Short interest too high or rising"], ["block_insider", "Unusual insider buying"]].map(([k, t]) =>
+            `<div class="field"><label class="label" for="c-${k}">${t}</label><select class="input plain" id="c-${k}" data-check="${k}">${[["1", "Block the trade"], ["", "Warn only"]].map(([v, l]) => `<option value="${v}" ${!!v === S.cfg.checks[k] ? "selected" : ""}>${l}</option>`).join("")}</select></div>`).join("")}
+          ${n("stock_costs", "borrow_fee_annual", "Borrow fee, % a year (assumption)", 100, 0.05)}
+          ${n("stock_costs", "margin_rate_annual", "Margin interest, % a year (assumption)", 100, 0.05)}
+          ${n("stock_costs", "half_spread_pct", "Half the bid-ask spread, % (assumption)", 100, 0.005)}
+          ${n("stock_costs", "slippage_pct", "Slippage per fill, % (assumption)", 100, 0.005)}
+          ${n("stock", "margin_pct", "Margin needed, % of each leg (estimate)", 100, 5)}` : ""}
         <p class="note">Keys stay in this browser and go only to Twelve Data, Finnhub, MarketData.app and ntfy.</p>
         <button class="btn primary block" data-act="save-settings">Save</button>`);
     }
@@ -2243,16 +2998,18 @@ if (typeof module !== "undefined") module.exports = Engine;
             <option value="__add">+ Add a pair…</option></select></div>
           <button class="icon-btn" data-act="sheet" data-s="settings" aria-label="Settings">${ICON.gear}</button>
         </div></header>
-        <main><div id="live" style="display:contents"></div><div id="model-root" style="display:contents"></div></main>
+        <main><div id="mode-root" style="display:contents"></div><div id="live" style="display:contents"></div><div id="model-root" style="display:contents"></div><div id="paper-root" style="display:contents"></div></main>
         <p class="foot" id="watch-line"></p>
         <div id="sheet-root"></div><div id="toast-root"></div>`;
     }
     const needKeys = !inClaude && !local.get("tdkey");
     document.getElementById("live").innerHTML = needKeys ? setupView() : viewPair();
     // The model card only redraws when its content changes, so open sections, hover and text selection survive live ticks.
-    const mh = !needKeys && S.status === "ready" ? viewModel(zOf(S.last[S.pair[0]].p, S.last[S.pair[1]].p)) : "";
-    const mr = document.getElementById("model-root");
-    if (mr._html !== mh) { mr.innerHTML = mh; mr._html = mh; }
+    const zNow = () => zOf(S.last[S.pair[0]].p, S.last[S.pair[1]].p);
+    const put = (id, h) => { const el = document.getElementById(id); if (el._html !== h) { el.innerHTML = h; el._html = h; } };
+    put("mode-root", needKeys ? "" : modeSwitch());
+    put("model-root", !needKeys && S.status === "ready" ? stocks() ? viewStocks(zNow()) + viewChecks(zNow()) + viewTest() : viewModel(zNow()) : "");
+    put("paper-root", needKeys ? "" : viewPaper());
     document.getElementById("watch-line").innerHTML = `${watchLine()}<br>Paper analysis only · not financial advice`;
     const sr = document.getElementById("sheet-root");
     if (sr.dataset.sheet !== (S.sheet || "")) { sr.innerHTML = sheetView(); sr.dataset.sheet = S.sheet || ""; }
@@ -2277,12 +3034,21 @@ if (typeof module !== "undefined") module.exports = Engine;
     else if (act === "sheet-close" || act === "scrim") { S.sheet = null; paint(); }
     else if (act === "retry") loadPair(...S.pair);
     else if (act === "run-model") runModel();
+    else if (act === "mode") setMode(el.dataset.m);
+    else if (act === "example") runStocks(true);
+    else if (act === "paper-open") paperOpen();
+    else if (act === "paper-close") paperClose(el.dataset.id);
     else if (act === "add-pair") {
       const a = document.getElementById("add-a").value.trim().toUpperCase(), b = document.getElementById("add-b").value.trim().toUpperCase();
       if (!/^[A-Z.\-]{1,10}$/.test(a) || !/^[A-Z.\-]{1,10}$/.test(b) || a === b) { toast("Enter two different tickers"); return; }
       if (!S.custom.some(p => key(p) === key([a, b]))) S.custom.push([a, b]);
       ensureNames([a, b]);
       S.sheet = null; savePrefs(); loadPair(a, b);
+    } else if (act === "save-borrow") {
+      const all = { ...(local.get("borrow") || {}) }, ny = nyParts(Date.now()), at = `${ny.day}T${hm(ny.min).padStart(5, "0")}`;
+      const num = id => { const t = document.getElementById(id).value.trim(), v = Number(t); return t === "" || !Number.isFinite(v) || v < 0 ? null : v; };
+      S.pair.forEach((s, i) => { const fee = num("bf-" + i), available = num("ba-" + i); if (fee == null) delete all[s]; else all[s] = { fee: fee / 100, available, at }; });
+      local.set("borrow", all); S.sheet = null; toast("Saved"); if (S.status === "ready") runStocks();
     } else if (act === "save-settings") {
       const val = id => ((document.getElementById(id) || {}).value || "").trim();
       const td = val("k-td"), fh = val("k-fh"), nt = val("k-nt"), mdk = val("k-md");
@@ -2293,9 +3059,16 @@ if (typeof module !== "undefined") module.exports = Engine;
       if (/^[\w-]{6,64}$/.test(nt)) { local.set("ntfytopic", nt.replace(/-status$/, "")); fetchWatch(); }
       for (const inp of app.querySelectorAll("input[data-key]")) {
         const v = Number(inp.value);
-        if (Number.isFinite(v) && v > 0) S.cfg[inp.dataset.sec] = { ...S.cfg[inp.dataset.sec], [inp.dataset.key]: v / Number(inp.dataset.scale) };
+        if (inp.value !== "" && Number.isFinite(v) && (v > 0 || (v === 0 && inp.dataset.sec === "stock_costs"))) S.cfg[inp.dataset.sec] = { ...S.cfg[inp.dataset.sec], [inp.dataset.key]: v / Number(inp.dataset.scale) };
       }
-      local.set("risk", { signal: { entry_z: S.cfg.signal.entry_z }, risk: { starting_equity: S.cfg.risk.starting_equity, max_loss_per_trade_pct: S.cfg.risk.max_loss_per_trade_pct } });
+      const gapSel = document.getElementById("s-gap");
+      for (const c of app.querySelectorAll("select[data-check]")) S.cfg.checks = { ...S.cfg.checks, [c.dataset.check]: !!c.value };
+      if (gapSel) S.cfg.stock = { ...S.cfg.stock, on_gap_limit: gapSel.value };
+      const kc = S.cfg.stock_costs;
+      local.set("risk", { stock: { entry_z: S.cfg.stock.entry_z, on_gap_limit: S.cfg.stock.on_gap_limit, margin_pct: S.cfg.stock.margin_pct },
+        checks: { block_13d: S.cfg.checks.block_13d, block_short_interest: S.cfg.checks.block_short_interest, block_insider: S.cfg.checks.block_insider },
+        stock_costs: { borrow_fee_annual: kc.borrow_fee_annual, margin_rate_annual: kc.margin_rate_annual, half_spread_pct: kc.half_spread_pct, slippage_pct: kc.slippage_pct },
+        signal: { entry_z: S.cfg.signal.entry_z }, risk: { starting_equity: S.cfg.risk.starting_equity, max_loss_per_trade_pct: S.cfg.risk.max_loss_per_trade_pct } });
       S.sheet = null;
       if (fhChanged) Live.reset();
       loadPair(...S.pair);
@@ -2312,9 +3085,10 @@ if (typeof module !== "undefined") module.exports = Engine;
   if (link) { S.pair = [link[1].toUpperCase(), link[2].toUpperCase()]; S.fromAlert = true; }
   paint(true);
   if (inClaude || local.get("tdkey")) loadPair(...S.pair);
-  fetchWatch();
+  fetchWatch(); refreshOpenTrades();
   ensureNames([...new Set(pairList().flatMap(x => x.p))]);
   setInterval(fetchWatch, 60000);
+  fetchPositions(); setInterval(() => { if (Date.now() - S.posAt > 30 * 60000) fetchPositions(); }, 60000);
   if (inClaude) setInterval(() => { // Twelve Data has no extended hours on the free plan, so only refresh while the market is open
     if (S.status === "ready" && document.visibilityState === "visible" && phaseNow().phase === "open" && Date.now() > S.pauseUntil) loadPair(...S.pair, { silent: true });
   }, 60000);
