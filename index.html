@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0oXHCgkTfB+XoWv6OAelSxXGok3MrzsWy28MOFNUjbQ=' 'sha256-TrSdQifHeVgys/MSnhW2X79WtenlFhWODFhBkVAgbFs='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.twelvedata.com https://finnhub.io wss://ws.finnhub.io https://api.marketdata.app https://ntfy.sh https://raw.githubusercontent.com/ThanosCodeMaster/pairs-lab-app/; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0oXHCgkTfB+XoWv6OAelSxXGok3MrzsWy28MOFNUjbQ=' 'sha256-WV28tO+mDALCvDQBxO4MP32Gjps5yqy3+ZVy0Av1GJg='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://api.twelvedata.com https://finnhub.io wss://ws.finnhub.io https://api.marketdata.app https://ntfy.sh https://raw.githubusercontent.com/ThanosCodeMaster/pairs-lab-app/; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pairs Lab</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Practice pairs trading with options using paper money. Educational, not financial advice.">
@@ -2898,6 +2898,19 @@ if (typeof module !== "undefined") module.exports = Engine;
       ${pos || `<p class="note">Nothing open.</p>`}
       ${done ? `<details data-k="p-done" ${S.open.has("p-done") ? "open" : ""}><summary>Closed (${L.closed.length})</summary><div class="list tight">${done}</div></details>` : ""}</section>`;
   }
+  function viewAuto() { // practice trades the cloud watcher makes by itself; the score arrives with its status message
+    const a = S.watch && S.watch.paper;
+    if (!a || a.eq == null) return "";
+    const what = t => t.p.split("/").map((s, i) => `${(i === 0) === (t.side > 0) ? "Short" : "Long"}${t.sh ? ` ${+t.sh[i]}` : ""} ${s}`).join(" · ");
+    const why = { "gap closed": "gap closed", stop: "stopped out", "time limit": "time limit" };
+    const open = (a.open || []).map(t => row(esc(what(t)), money(t.pnl, true), `Opened ${dShort(t.at)}`, tone(t.pnl))).join("");
+    const done = (a.closed || []).map(t => row(esc(what(t)), money(t.pnl, true), `${dShort(t.at)} to ${dShort(t.to)} · ${esc(why[t.why] || "")}`, tone(t.pnl))).join("");
+    return `<section class="card" id="auto-card"><div class="head"><h3 class="mid">Automatic practice trades</h3><span class="pill">${money(a.eq)} account</span></div>
+      <div class="list tight">${row("Result so far", money(a.eq - a.start, true), a.n ? `${plural(+a.n, "finished trade")}, ${+a.won} won${a.n < 30 ? " · too few to judge" : ""}` : "No finished trades yet", tone(a.eq - a.start))}${open}</div>
+      ${done ? `<details data-k="a-done" ${S.open.has("a-done") ? "open" : ""}><summary>Latest closed</summary><div class="list tight">${done}</div></details>` : ""}
+      ${a.problem ? `<p class="note warn">${esc(a.problem)}</p>` : ""}
+      <p class="note">Fake money. The watcher checks ${plural(+a.pairs || 0, "pair")} once a day, near the close.${a.marked ? ` Last valued ${dShort(a.marked)}.` : ""}</p></section>`;
+  }
   function paperOpen() {
     const L = ledger(), [a, b] = S.pair;
     try {
@@ -3009,7 +3022,7 @@ if (typeof module !== "undefined") module.exports = Engine;
     const put = (id, h) => { const el = document.getElementById(id); if (el._html !== h) { el.innerHTML = h; el._html = h; } };
     put("mode-root", needKeys ? "" : modeSwitch());
     put("model-root", !needKeys && S.status === "ready" ? stocks() ? viewStocks(zNow()) + viewChecks(zNow()) + viewTest() : viewModel(zNow()) : "");
-    put("paper-root", needKeys ? "" : viewPaper());
+    put("paper-root", needKeys ? "" : viewAuto() + viewPaper());
     document.getElementById("watch-line").innerHTML = `${watchLine()}<br>Paper analysis only · not financial advice`;
     const sr = document.getElementById("sheet-root");
     if (sr.dataset.sheet !== (S.sheet || "")) { sr.innerHTML = sheetView(); sr.dataset.sheet = S.sheet || ""; }
