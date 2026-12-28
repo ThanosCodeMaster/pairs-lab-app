@@ -14,7 +14,7 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 try:
@@ -27,7 +27,7 @@ INDEX = "https://www.sec.gov/Archives/edgar/data/{}/{}/index.json"
 FILE = "https://www.sec.gov/Archives/edgar/data/{}/{}/{}"
 QUARTERS = 13            # three years of changes
 TOP = 25                 # largest positions kept per filing
-DOLLARS_FROM = "2023-01-03"   # filings before this date gave values in thousands
+STALE_DAYS = 140         # a quarter plus 45 days, with slack: nothing newer than this means the manager stopped filing here
 
 # (SEC number, name, a word its registered name must contain, style). "quant" funds trade in days: a quarterly list says little about them.
 FUNDS = [
@@ -75,9 +75,10 @@ def pick_filings(columns: dict, quarters: int = QUARTERS) -> list[dict]:
 
 
 def summarize(f: dict, table: dict) -> dict:
-    scale = 1.0 if f["filed"] >= DOLLARS_FROM else 1000.0
     rows = sorted(table["holdings"].items(), key=lambda kv: -kv[1]["value"])
     total = sum(h["value"] for _, h in rows)
+    per_share = sorted(h["value"] / h["shares"] for _, h in rows if h["shares"])
+    scale = 1000.0 if per_share and per_share[len(per_share) // 2] < 1.5 else 1.0     # some managers still report in thousands
     return {**f, "total": round(total * scale), "count": len(rows), "options": table["options"],
             "top": [{"c": c, "n": h["name"][:40], "w": round(h["value"] / total, 5), "sh": round(h["shares"])} for c, h in rows[:TOP]] if total else []}
 
@@ -96,11 +97,11 @@ def choose_ticker(rows: list[dict]) -> str | None:
 
 def tickers(cusips: list[str], saved: dict[str, str | None], post, sleep=time.sleep, log=print) -> dict[str, str | None]:
     """Ticker per CUSIP from OpenFIGI, ten at a time and under its 25 requests a minute. None = looked up, no US listing."""
-    out, todo = dict(saved), [c for c in cusips if c not in saved]
+    out, todo = dict(saved), [c for c in cusips if not saved.get(c)]
     for i in range(0, len(todo), 10):
         part = todo[i: i + 10]
         try:
-            answer = post([{"idType": "ID_CUSIP", "idValue": c, "exchCode": "US"} for c in part])
+            answer = post([{"idType": "ID_CINS" if c[0].isalpha() else "ID_CUSIP", "idValue": c, "exchCode": "US"} for c in part])
         except DataError as e:
             log(f"Ticker lookup stopped: {e}")
             break
@@ -155,6 +156,8 @@ def collect(sec, saved: dict, post, now: str, log=print, sleep=time.sleep) -> di
                     have[f["acc"]] = summarize(f, parse_table(blob))
                 out.append(have[f["acc"]])
             rec.update(filings=out, checked=now)
+            if not out or (date.fromisoformat(now) - date.fromisoformat(out[0]["period"])).days > STALE_DAYS:
+                rec["problem"] = f"No filing under this SEC number since {out[0]['filed'] if out else 'ever'}"
         except (DataError, KeyError, ValueError, ET.ParseError) as e:
             rec["problem"] = str(e)[:160]
             log(f"{name}: {e}")
