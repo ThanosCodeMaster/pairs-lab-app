@@ -77,10 +77,14 @@ def pick_filings(columns: dict, quarters: int = QUARTERS) -> list[dict]:
 def summarize(f: dict, table: dict) -> dict:
     rows = sorted(table["holdings"].items(), key=lambda kv: -kv[1]["value"])
     total = sum(h["value"] for _, h in rows)
-    per_share = sorted(h["value"] / h["shares"] for _, h in rows if h["shares"])
-    scale = 1000.0 if per_share and per_share[len(per_share) // 2] < 1.5 else 1.0     # some managers still report in thousands
-    return {**f, "total": round(total * scale), "count": len(rows), "options": table["options"],
-            "top": [{"c": c, "n": h["name"][:40], "w": round(h["value"] / total, 5), "sh": round(h["shares"])} for c, h in rows[:TOP]] if total else []}
+    return in_dollars({**f, "total": round(total), "count": len(rows), "options": table["options"],
+            "top": [{"c": c, "n": h["name"][:40], "w": round(h["value"] / total, 5), "sh": round(h["shares"])} for c, h in rows[:TOP]] if total else []})
+
+
+def in_dollars(f: dict) -> dict:
+    """Some managers still report in thousands: then the typical holding seems to cost cents a share."""
+    price = sorted(h["w"] * f["total"] / h["sh"] for h in f["top"] if h["sh"])
+    return {**f, "total": f["total"] * 1000} if price and price[len(price) // 2] < 1.5 else f
 
 
 def holdings_file(items: list[dict]) -> str | None:
@@ -137,7 +141,7 @@ def collect(sec, saved: dict, post, now: str, log=print, sleep=time.sleep) -> di
             body = sec.json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
             if body is None or word not in body["name"].upper():
                 raise DataError(f"SEC number {cik} belongs to {body and body['name']!r}, not {name}")
-            have = {f["acc"]: f for f in old["filings"]}
+            have = {f["acc"]: in_dollars(f) for f in old["filings"]}
             lists = [body["filings"]["recent"]]
             picked = pick_filings(lists[0])
             for more in body["filings"].get("files", []):       # busy filers: the quarter list continues in older files
