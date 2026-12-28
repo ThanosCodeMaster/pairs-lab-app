@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: positioning
+  group: positioning-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -30,7 +30,12 @@ jobs:
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
         run: python collector/public_data.py --out data --symbols KO,PEP,XOM,CVX,V,MA,HD,LOW,JPM,BAC,MCD,YUM
+      - name: Hedge fund filings
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+        run: python collector/fund_data.py --out data
       - name: Save
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
